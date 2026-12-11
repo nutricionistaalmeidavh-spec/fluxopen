@@ -389,7 +389,9 @@ def main():
     finally:
         report["ended"] = int(time.time())
         report["status"] = report_status(report["modules"])
+        observed = len(report["findings"])
         report["findings"] = report["findings"][:200]
+        report["coverage"] = {"findings_observed": observed, "findings_transmitted": len(report["findings"]), "truncated": observed > len(report["findings"])}
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] != "failed" else 1
 
