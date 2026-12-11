@@ -1,3 +1,4 @@
+import {handleSaas} from "./saas.mjs";
 import { PANEL_HTML } from "./panel.mjs";
 import { buildFriendlyReport, renderFriendlyHtml, friendlyReportFilename } from "./friendly.mjs";
 import { reconcilePending } from "./dispatch.mjs";
@@ -288,6 +289,7 @@ export default {
   async fetch(req,env) {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
+      if(path.startsWith("/api/saas/"))return await handleSaas(req,env,auth);
       if(path==="/"&&method==="GET")return content(PANEL_HTML||"<h1>FluxOpen</h1><p>O painel precisa ser publicado.</p>");
       if(path==="/health"&&method==="GET")return json({ok:true,platform:"cloudflare-workers",database:!!env.DB,login_configured:!!env.ADMIN_PASSWORD,github_configured:!!env.GH_TOKEN,signing_configured:!!env.SCAN_SIGNING_SECRET,queue_recovery:"cron"});
       if(!path.startsWith("/api/"))fail(404,"Rota não encontrada");
