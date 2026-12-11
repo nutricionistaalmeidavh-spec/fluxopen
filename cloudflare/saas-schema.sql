@@ -103,3 +103,10 @@ BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
 CREATE TRIGGER IF NOT EXISTS saas_report_cap BEFORE INSERT ON saas_reports
 WHEN (SELECT COUNT(*) FROM saas_reports WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=10000
 BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+
+CREATE TABLE IF NOT EXISTS saas_runner_tokens (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+ created_by TEXT NOT NULL, expires INTEGER NOT NULL,
+ PRIMARY KEY(workspace_id,project_id),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
