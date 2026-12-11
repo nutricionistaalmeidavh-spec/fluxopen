@@ -78,7 +78,7 @@ jobs:
                   "error": "Runner interrompido antes de produzir relatório. Consulte o GitHub Actions."
               }
           # Limit callback size to the 180 KB Worker request limit.
-          original_count = len(data.get("findings", []))
+          original_count = max(len(data.get("findings", [])), int(data.get("coverage", {}).get("findings_observed", 0)))
           data["findings"] = data.get("findings", [])[:80]
           data["coverage"] = {"findings_observed": original_count, "findings_transmitted": len(data["findings"]), "truncated": original_count > len(data["findings"])}
           for item in data.get("modules", []):
