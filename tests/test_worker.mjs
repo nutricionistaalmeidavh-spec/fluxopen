@@ -34,3 +34,25 @@ test("Worker serves existing dashboard at root", async()=>{
   assert.match(await response.text(),/FluxOpen/);
   assert.equal(response.headers.get("x-frame-options"),"DENY");
 });
+
+test("finding comparison never claims correction from missing evidence", async()=>{
+  const {compareReports}=await import("../cloudflare/worker.mjs");
+  const report=(findings,status="completed")=>({url:"https://example.org/",mode:"passive",status,modules:[{tool:"zap",status:"ok"}],findings});
+  const f=(rule,url)=>({tool:"zap",rule_id:rule,url,title:"Alert",severity:"medium"});
+  const first=report([f("10038","https://example.org/a?token=old"),f("10035","https://example.org/b")]);
+  const next=report([f("10038","https://example.org/a?token=new"),f("10020","https://example.org/c")]);
+  const result=compareReports(first,next);
+  assert.equal(result.persistent.length,1);
+  assert.equal(result.newlyObserved.length,1);
+  assert.equal(result.notObserved.length,1);
+  assert.equal(result.confirmedFixed,0);
+  assert.ok(!JSON.stringify(result).includes("token="));
+});
+test("failed or incompatible report cannot imply disappearance",async()=>{
+  const {compareReports}=await import("../cloudflare/worker.mjs");
+  const first={url:"https://example.org/",mode:"passive",status:"completed",modules:[{tool:"zap",status:"ok"}],findings:[{tool:"zap",rule_id:"1",url:"https://example.org/"}]};
+  const failed={...first,status:"failed",modules:[{tool:"zap",status:"error"}],findings:[]};
+  assert.equal(compareReports(first,failed).notObserved.length,0);
+  assert.equal(compareReports(first,failed).inconclusive.length,1);
+  assert.throws(()=>compareReports(first,{...first,url:"https://other.example.org/"}));
+});
