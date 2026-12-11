@@ -7,7 +7,7 @@ function fixture(){
  const sql=new DatabaseSync(":memory:");
  sql.exec(readFileSync(new URL("../cloudflare/saas-schema.sql",import.meta.url),"utf8"));
  const DB={prepare(q){return {bind(...a){const s=sql.prepare(q);return {first:async()=>s.get(...a)||null,all:async()=>({results:s.all(...a)}),run:async()=>({meta:s.run(...a)})}}}}};
- return {DB,SAAS_ENABLED:"1"};
+ return {DB,sql,SAAS_ENABLED:"1"};
 }
 async function req(env,path,method="GET",body,session){
  const headers={"content-type":"application/json","origin":"https://flux.example.org"};
@@ -40,3 +40,22 @@ test("repository metadata and findings remain tenant-scoped",async()=>{
  assert.equal((await req(env,path,"GET",undefined,b)).status,404);
 });
 test("feature disabled by default",async()=>{assert.equal((await req({},"projects")).status,404)});
+
+test("signed GitHub delivery is scoped to verified repository and deduplicated",async()=>{
+ const env=fixture();env.SAAS_GH_WEBHOOK_SECRET="test-secret-".repeat(4);
+ const a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const who=await (await req(env,"session","GET",undefined,a)).json();
+ env.sql.prepare("INSERT INTO saas_github_connections(workspace_id,project_id,installation_id,repository_id,full_name,default_branch,connected) VALUES (?,?,?,?,?,?,?)").run(who.workspaceId,p.id,111,222,"owner/repo","main",1);
+ const payload=JSON.stringify({installation:{id:111},repository:{id:222},ref:"refs/heads/main",after:"a".repeat(40),secret:"not persisted"});
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey("raw",enc.encode(env.SAAS_GH_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signature="sha256="+Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(payload))),x=>x.toString(16).padStart(2,"0")).join("");
+ const deliver=s=>handleSaas(new Request("https://flux.example.org/api/saas/github/webhook",{method:"POST",headers:{"x-hub-signature-256":s,"x-github-event":"push","x-github-delivery":"delivery-1"},body:payload}),env,async()=>{});
+ assert.equal((await deliver("invalid")).status,403);
+ assert.equal((await deliver(signature)).status,200);
+ assert.equal((await deliver(signature)).status,200);
+ const result=await (await req(env,"projects/"+p.id+"/github","GET",undefined,a)).json();
+ assert.equal(result.events.length,1);assert.equal(result.connections.length,1);
+ assert.ok(!JSON.stringify(result).includes("not persisted"));
+ assert.equal((await req(env,"projects/"+p.id+"/github","GET",undefined,b)).status,404);
+});
