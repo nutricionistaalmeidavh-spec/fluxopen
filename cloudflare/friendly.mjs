@@ -114,9 +114,15 @@ export function buildFriendlyReport(report){
   }
   let warningsZap=null,hasZapPartial=false;
   const knownSubdomains=new Set();
+  const inventory=new Map();
   const auditedHost=host||"";
   for(const m of modules){
     const tool=String(m.tool||"");
+    for(const item of Array.isArray(m.inventory)?m.inventory.slice(0,20):[]){
+      if(item?.kind==="subdomain"&&typeof item.host==="string"&&item.host.endsWith("."+host)&&/^[a-z0-9.-]{1,253}$/.test(item.host)){knownSubdomains.add(item.host);continue;}
+      if(item?.kind!=="endpoint"||typeof item.url!=="string")continue;
+      try{const u=new URL(item.url);if(u.hostname!==host||!["http:","https:"].includes(u.protocol)||u.username||u.password)continue;u.search="";u.hash="";const url=u.toString().slice(0,300);if(inventory.size<100){const row={url,tool};if(Number.isInteger(item.status)&&item.status>=100&&item.status<=599)row.status=item.status;inventory.set(tool+" "+url,row);}}catch{}
+    }
     const excerpt=String(m.excerpt||"").replace(/\\n/g,"\n");
     if(tool==="zap"){
       const matches=[...excerpt.matchAll(/^\s*WARN-NEW:\s*(.+?)\s+\[(\d{5})\]\s+x\s+(\d+)\s*$/gm)];
@@ -175,6 +181,7 @@ export function buildFriendlyReport(report){
     criticalConfirmed:0,
     items:list,
     discoveredSubdomains:[...knownSubdomains].sort(),
+    discoveredEndpoints:[...inventory.values()],
     caveats,
     incomplete,
     scopeHost:host,
