@@ -36,6 +36,8 @@ jobs:
       - name: Validar JavaScript do painel Cloudflare
         run: |
           node --test tests/test_panel_compile.mjs
+      - name: SaaS tenant isolation
+        run: node --test tests/test_saas_foundation.mjs
       - name: Compilação de Python
         run: python3 -m compileall -q security.py app scanner
   scanner_smoke:
@@ -52,7 +54,7 @@ jobs:
           docker run --rm fluxopen/misc:ci python /opt/sqlmap/sqlmap.py --version
 
   report_browser_e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

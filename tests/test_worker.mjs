@@ -24,13 +24,36 @@ test("manifest interoperates with signed Python runner",async()=>{
     mode:"passive",issued:now,expires:now+3600};
   const signed=await encodeManifest(manifest,"x".repeat(40));
   const code="import json,sys; from security import verify_manifest; item=verify_manifest(sys.argv[1],sys.argv[2],'x'*40,resolve=False); print(json.dumps(item))";
-  const payload=execFileSync("python3",["-c",code,signed.packed,signed.signature],{encoding:"utf8"});
+  const python=process.platform==="win32"?"python":"python3";
+  const payload=execFileSync(python,["-c",code,signed.packed,signed.signature],{encoding:"utf8"});
   assert.deepEqual(JSON.parse(payload),manifest);
 });
 test("Worker serves existing dashboard at root", async()=>{
   const {default:worker}=await import("../cloudflare/worker.mjs");
   const response=await worker.fetch(new Request("https://fluxopen-security.example.org/"),{});
   assert.equal(response.status,200);
-  assert.match(await response.text(),/FluxOpen/);
+  assert.match(await response.text(),/<title>Blindora · Security Operations<\/title>/);
   assert.equal(response.headers.get("x-frame-options"),"DENY");
+});
+
+test("finding comparison never claims correction from missing evidence", async()=>{
+  const {compareReports}=await import("../cloudflare/worker.mjs");
+  const report=(findings,status="completed")=>({url:"https://example.org/",mode:"passive",status,modules:[{tool:"zap",status:"ok"}],findings});
+  const f=(rule,url)=>({tool:"zap",rule_id:rule,url,title:"Alert",severity:"medium"});
+  const first=report([f("10038","https://example.org/a?token=old"),f("10035","https://example.org/b")]);
+  const next=report([f("10038","https://example.org/a?token=new"),f("10020","https://example.org/c")]);
+  const result=compareReports(first,next);
+  assert.equal(result.persistent.length,1);
+  assert.equal(result.newlyObserved.length,1);
+  assert.equal(result.notObserved.length,1);
+  assert.equal(result.confirmedFixed,0);
+  assert.ok(!JSON.stringify(result).includes("token="));
+});
+test("failed or incompatible report cannot imply disappearance",async()=>{
+  const {compareReports}=await import("../cloudflare/worker.mjs");
+  const first={url:"https://example.org/",mode:"passive",status:"completed",modules:[{tool:"zap",status:"ok"}],findings:[{tool:"zap",rule_id:"1",url:"https://example.org/"}]};
+  const failed={...first,status:"failed",modules:[{tool:"zap",status:"error"}],findings:[]};
+  assert.equal(compareReports(first,failed).notObserved.length,0);
+  assert.equal(compareReports(first,failed).inconclusive.length,1);
+  assert.throws(()=>compareReports(first,{...first,url:"https://other.example.org/"}));
 });

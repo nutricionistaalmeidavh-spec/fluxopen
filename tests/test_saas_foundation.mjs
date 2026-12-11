@@ -1,0 +1,163 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {createHash,generateKeyPairSync} from "node:crypto";
+import {handleSaas} from "../cloudflare/saas.mjs";
+function fixture(){
+ const sql=new DatabaseSync(":memory:");
+ sql.exec(readFileSync(new URL("../cloudflare/saas-schema.sql",import.meta.url),"utf8"));
+ const DB={prepare(q){return {bind(...a){const s=sql.prepare(q);return {first:async()=>s.get(...a)||null,all:async()=>({results:s.all(...a)}),run:async()=>({meta:s.run(...a)})}}}}};
+ return {DB,sql,SAAS_ENABLED:"1"};
+}
+async function req(env,path,method="GET",body,session){
+ const headers={"content-type":"application/json","origin":"https://flux.example.org"};
+ if(session){headers.cookie=session.cookie;headers["x-csrf-token"]=session.csrf;}
+ return handleSaas(new Request("https://flux.example.org/api/saas/"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),env,async()=>{});
+}
+async function account(env,email){
+ const r=await req(env,"provision","POST",{email,name:"Workspace",password:"long-example-password-123"});
+ assert.equal(r.status,201);
+ const l=await req(env,"login","POST",{email,password:"long-example-password-123"});
+ assert.equal(l.status,200);return {cookie:l.headers.get("set-cookie").split(";")[0],csrf:(await l.json()).csrf};
+}
+test("workspace projects are isolated and mutation requires CSRF",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const made=await req(env,"projects","POST",{name:"Private A"},a);assert.equal(made.status,201);
+ const p=await made.json();
+ assert.equal((await req(env,"projects/"+p.id,"GET",undefined,b)).status,404);
+ assert.equal((await (await req(env,"projects","GET",undefined,b)).json()).length,0);
+ assert.equal((await req(env,"projects","POST",{name:"No CSRF"},{...a,csrf:"wrong"})).status,403);
+});
+test("repository metadata and findings remain tenant-scoped",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const f={tool:"osv-scanner",ruleId:"CVE-test",location:"package.json",severity:"high",title:"Dependency alert"};
+ const path="projects/"+p.id+"/findings";
+ assert.equal((await req(env,path,"POST",{findings:[f]},a)).status,200);
+ assert.equal((await req(env,path,"POST",{findings:[f]},a)).status,200);
+ const rows=await (await req(env,path,"GET",undefined,a)).json();
+ assert.equal(rows.length,1);assert.equal(rows[0].occurrences,2);
+ assert.equal((await req(env,path,"GET",undefined,b)).status,404);
+});
+test("feature disabled by default",async()=>{assert.equal((await req({},"projects")).status,404)});
+
+test("GitHub OAuth binds one authorized repository to the initiating session and project",async t=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});
+ Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:privateKey,SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas"});
+ const project=await (await req(env,"projects","POST",{name:"Repository"},a)).json();
+ const start=await req(env,"github/start","POST",{projectId:project.id},a);
+ assert.equal(start.status,200);
+ const authorization=new URL((await start.json()).url),state=authorization.searchParams.get("state");
+ assert.equal(authorization.origin,"https://github.com");
+ assert.equal((await req(env,"github/start","POST",{projectId:project.id},b)).status,404);
+ assert.equal((await req(env,"github/finish","POST",{state,code:"test-code"},b)).status,403);
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  const target=new URL(url);
+  switch(target.pathname){
+   case "/login/oauth/access_token":
+    assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"),authorization.searchParams.get("code_challenge"));
+    return Response.json({access_token:"user-test-token"});
+   case "/user/installations":
+    assert.equal(options.headers.Authorization,"Bearer user-test-token");
+    return Response.json({installations:[{id:11,app_id:6167432}]});
+   case "/user/installations/11/repositories":
+    return Response.json({repositories:[{id:22,full_name:"owner/repo"}]});
+   case "/app/installations/11/access_tokens":
+    assert.deepEqual(JSON.parse(options.body),{repository_ids:[22],permissions:{metadata:"read"}});
+    return Response.json({token:"installation-test-token"});
+   case "/repositories/22":
+    return Response.json({id:22,full_name:"owner/repo",default_branch:"main"});
+   default:
+    throw Error("Unexpected GitHub endpoint");
+  }
+ });
+ const finish=await req(env,"github/finish","POST",{state,code:"test-code"},a);
+ assert.equal(finish.status,200);
+ const result=await finish.json();
+ assert.equal(result.projectId,project.id);
+ assert.equal(result.repositories[0].name,"owner/repo");
+ assert.equal((await req(env,"github/finish","POST",{state,code:"test-code"},a)).status,422);
+ assert.equal((await req(env,"github/select","POST",{state,projectId:project.id,choice:"22"},a)).status,422);
+ const selection={state,projectId:project.id,choice:result.repositories[0].id};
+ assert.equal((await req(env,"github/select","POST",selection,a)).status,200);
+ assert.equal((await req(env,"github/select","POST",selection,a)).status,403);
+ assert.equal(env.sql.prepare("SELECT count(*) AS n FROM saas_github_connections WHERE repository_id=22 AND project_id=?").get(project.id).n,1);
+});
+
+test("signed GitHub delivery is scoped to verified repository and deduplicated",async()=>{
+ const env=fixture();env.SAAS_GH_WEBHOOK_SECRET="test-secret-".repeat(4);
+ const a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const who=await (await req(env,"session","GET",undefined,a)).json();
+ env.sql.prepare("INSERT INTO saas_github_connections(workspace_id,project_id,installation_id,repository_id,full_name,default_branch,connected) VALUES (?,?,?,?,?,?,?)").run(who.workspaceId,p.id,111,222,"owner/repo","main",1);
+ const payload=JSON.stringify({installation:{id:111},repository:{id:222},ref:"refs/heads/main",after:"a".repeat(40),secret:"not persisted"});
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey("raw",enc.encode(env.SAAS_GH_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const sign=async raw=>"sha256="+Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
+ const signature=await sign(payload);
+ const deliver=(s,raw=payload,event="push",id="delivery-1")=>handleSaas(new Request("https://flux.example.org/api/saas/github/webhook",{method:"POST",headers:{"x-hub-signature-256":s,"x-github-event":event,"x-github-delivery":id},body:raw}),env,async()=>{});
+ assert.equal((await deliver("invalid")).status,403);
+ assert.equal((await deliver(signature)).status,200);
+ assert.equal((await deliver(signature)).status,200);
+ const pull=JSON.stringify({installation:{id:111},repository:{id:222},pull_request:{head:{ref:"feature",sha:"b".repeat(40)}}});
+ assert.equal((await deliver(await sign(pull),pull,"pull_request","delivery-2")).status,200);
+ const other=JSON.stringify({...JSON.parse(pull),repository:{id:999}});
+ assert.deepEqual(await (await deliver(await sign(other),other,"pull_request","delivery-3")).json(),{ignored:true});
+ const result=await (await req(env,"projects/"+p.id+"/github","GET",undefined,a)).json();
+ assert.deepEqual(result.events.map(event=>event.kind).sort(),["pull_request","push"]);assert.equal(result.connections.length,1);
+ assert.ok(!JSON.stringify(result).includes("not persisted"));
+ assert.equal((await req(env,"projects/"+p.id+"/github","GET",undefined,b)).status,404);
+});
+
+test("authorization requires an actual matching DNS proof and stays tenant scoped",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const asset=await (await req(env,"projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:"https://example.org/"},a)).json();
+ const path="projects/"+p.id+"/authorization";
+ const challenge=await (await req(env,path,"POST",{assetId:asset.id,action:"challenge",reference:"Authorized by system owner"},a)).json();
+ env.SAAS_RESOLVE_TXT=async()=>["wrong"];
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,422);
+ env.SAAS_RESOLVE_TXT=async name=>{assert.equal(name,"_fluxopen-verification.example.org");return [challenge.value]};
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,200);
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},b)).status,404);
+});
+test("report observations are idempotent and distinguish user import from verified GitHub event",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const path="projects/"+p.id;
+ const report=await (await req(env,path+"/reports","POST",{commitSha:"a".repeat(40),modules:[{tool:"trivy",status:"completed",findings:1}]},a)).json();
+ assert.equal(report.provenance,"manual");
+ const finding={tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"};
+ for(let i=0;i<2;i++)assert.equal((await req(env,path+"/findings","POST",{reportId:report.id,findings:[finding]},a)).status,200);
+ const rows=await (await req(env,path+"/findings","GET",undefined,a)).json();
+ assert.equal(rows[0].occurrences,1);
+ const detail=await (await req(env,path+"/findings/"+rows[0].id,"GET",undefined,a)).json();
+ assert.equal(detail.observations.length,1);
+});
+
+test("runner credentials are project scoped, code only and revocable",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const pa=await (await req(env,"projects","POST",{name:"A"},a)).json();
+ const pb=await (await req(env,"projects","POST",{name:"B"},b)).json();
+ const other=await (await req(env,"projects/"+pb.id+"/reports","POST",{modules:[]},b)).json();
+ const created=await (await req(env,"projects/"+pa.id+"/runner","POST",{},a)).json();
+ const upload=(path,body)=>handleSaas(new Request("https://flux.example.org/api/saas/runner/"+path,{method:"POST",headers:{"authorization":"Bearer "+created.token,"content-type":"application/json"},body:JSON.stringify(body)}),env,async()=>{});
+ const report=await upload("report",{modules:[{tool:"trivy",status:"completed",findings:1}]});
+ assert.equal(report.status,201);
+ const rid=(await report.json()).id;
+ const f={tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"};
+ assert.equal((await upload("findings",{reportId:other.id,findings:[f]})).status,404);
+ assert.equal((await upload("findings",{reportId:rid,findings:[f]})).status,200);
+ assert.equal((await upload("report",{modules:[{tool:"zap",status:"ok"}]})).status,422);
+ assert.equal((await req(env,"projects/"+pa.id+"/runner","DELETE",{},a)).status,200);
+ assert.equal((await upload("report",{modules:[]})).status,401);
+});
+test("viewer cannot mutate and can end session",async()=>{
+ const env=fixture(),a=await account(env,"owner@example.org");
+ assert.equal((await req(env,"members","POST",{email:"viewer@example.org",password:"long-example-password-123",role:"viewer"},a)).status,201);
+ const l=await req(env,"login","POST",{email:"viewer@example.org",password:"long-example-password-123"});
+ const v={cookie:l.headers.get("set-cookie").split(";")[0],csrf:(await l.json()).csrf};
+ assert.equal((await req(env,"projects","POST",{name:"Not allowed"},v)).status,403);
+ assert.equal((await req(env,"logout","POST",{},v)).status,200);
+});

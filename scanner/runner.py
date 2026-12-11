@@ -95,6 +95,61 @@ def parse_jsonl(path, max_rows=100):
                 pass
     return result
 
+def normalize_inventory(tool, root, host):
+    """Inventory only; never treat discovery as a vulnerability or an authorized target."""
+    records = []
+    host = str(host or "").lower().rstrip(".")
+    if not host:
+        return records
+    def endpoint(value, status=None):
+        try:
+            u = urlsplit(str(value))
+            if u.scheme not in ("http", "https") or u.hostname != host or u.username or u.password:
+                return
+            if u.port not in (None, 80, 443):
+                return
+            clean = u._replace(query="", fragment="").geturl()
+            if len(clean) > 300:
+                return
+            record = {"kind": "endpoint", "url": clean}
+            if type(status) is int and 100 <= status <= 599:
+                record["status"] = status
+            if record not in records and len(records) < 20:
+                records.append(record)
+        except (ValueError, TypeError):
+            return
+    try:
+        if tool == "subfinder":
+            with (root / "subfinder.txt").open(errors="replace") as stream:
+                for index, line in enumerate(stream):
+                    if index >= 1000 or len(records) >= 20:
+                        break
+                    name = line.strip().lower().rstrip(".")
+                    if len(name) <= 253 and name.endswith("." + host) and re.fullmatch(r"[a-z0-9.-]+", name):
+                        record = {"kind": "subdomain", "host": name}
+                        if record not in records:
+                            records.append(record)
+        elif tool == "ffuf":
+            data = json.loads((root / "ffuf.json").read_text(errors="replace"))
+            rows = data.get("results", []) if isinstance(data, dict) else []
+            for row in rows[:100] if isinstance(rows, list) else []:
+                if isinstance(row, dict):
+                    endpoint(row.get("url"), row.get("status"))
+        elif tool in ("httpx", "katana", "feroxbuster"):
+            for row in parse_jsonl(root / (tool + ".jsonl")):
+                if not isinstance(row, dict):
+                    continue
+                request = row.get("request")
+                response = row.get("response")
+                request = request if isinstance(request, dict) else {}
+                response = response if isinstance(response, dict) else {}
+                endpoint(row.get("url") or request.get("endpoint"),
+                         row.get("status_code", row.get("status", response.get("status_code"))))
+    except (OSError, ValueError, TypeError):
+        pass
+    return records
+
+
 def normalize_findings(tool, root):
     """Normalize structured findings and ZAP stdout fallback, never infer exploits."""
     findings = []
@@ -184,6 +239,35 @@ def normalize_findings(tool, root):
                     "url": "https://" + host + "/" if host else "",
                     "description": finding})
         except (ValueError, OSError):
+            pass
+    elif tool == "nikto":
+        try:
+            data = json.loads((root / "nikto.json").read_text(errors="replace"))
+            hosts = data if isinstance(data, list) else [data]
+            for entry in hosts[:10]:
+                if not isinstance(entry, dict):
+                    continue
+                rows = entry.get("vulnerabilities", [])
+                for row in rows[:100] if isinstance(rows, list) else []:
+                    if not isinstance(row, dict) or not isinstance(row.get("msg"), str):
+                        continue
+                    message = row["msg"].strip()[:180]
+                    if not message:
+                        continue
+                    findings.append({"tool": tool, "rule_id": str(row.get("id", ""))[:120],
+                        "severity": "warning", "title": message, "url": "",
+                        "description": "Alerta do Nikto; exige revisão técnica."})
+        except (OSError, ValueError, TypeError):
+            pass
+    elif tool == "sqlmap":
+        # Only preserve a generic explicit scanner warning; never import payloads or secrets.
+        try:
+            log = (root / "sqlmap.log").read_text(errors="replace")[-60000:]
+            if re.search(r"(?im)^.*sqlmap identified the following injection point", log):
+                findings.append({"tool": tool, "rule_id": "sqlmap-reported-injection",
+                    "severity": "warning", "title": "Possível injeção SQL relatada pelo scanner",
+                    "url": "", "description": "Revisão técnica necessária; evidência sensível omitida."})
+        except OSError:
             pass
     return findings[:150]
 
@@ -293,7 +377,11 @@ def main():
                 result = execute(tool, manifest["url"], host, output)
             except ValueError as exc:
                 result = dict(tool=tool, status="error", seconds=0, excerpt=str(exc))
-            result["findings"] = normalize_findings(tool, output)
+            result["findings"] = normalize_findings(tool, output) if result["status"] in ("ok", "warning") else []
+            if result["status"] in ("ok", "warning"):
+                inventory = normalize_inventory(tool, output, host)
+                if inventory:
+                    result["inventory"] = inventory
             report["findings"].extend(result.pop("findings"))
             report["modules"].append(result)
             print(tool + ": " + result["status"], flush=True)
@@ -301,7 +389,9 @@ def main():
     finally:
         report["ended"] = int(time.time())
         report["status"] = report_status(report["modules"])
+        observed = len(report["findings"])
         report["findings"] = report["findings"][:200]
+        report["coverage"] = {"findings_observed": observed, "findings_transmitted": len(report["findings"]), "truncated": observed > len(report["findings"])}
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] != "failed" else 1
 

@@ -1,0 +1,86 @@
+export const SAAS_HTML = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blindora · Projetos</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0e1724;color:#e8eff7;font:15px system-ui}main{max-width:1050px;margin:auto;padding:24px}h1{font-size:28px}h2{font-size:19px}section{background:#172535;border:1px solid #2e4358;border-radius:14px;padding:20px;margin:16px 0}label{display:block;margin:10px 0 4px;color:#bdcbd9}input,select,button{font:inherit;border-radius:8px;padding:10px;border:1px solid #456076;background:#101b28;color:#fff;max-width:100%}input,select{width:100%}button{background:#16786f;cursor:pointer;margin:10px 5px 0 0}button:disabled{opacity:.5}a{color:#7ce3d4}small,p{color:#bdcbd9}ul{padding:0;list-style:none}li{padding:12px 0;border-bottom:1px solid #34495e;overflow-wrap:anywhere}li button{margin-left:10px}#message{min-height:24px;color:#ffd190}form{max-width:620px}.hide{display:none}header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}</style>
+<main><header><div><h1>Blindora · Projetos</h1><p>Área de trabalho isolada · análise e inventário</p></div><a href="/">Painel administrativo</a></header><p id="message" role="status" aria-live="polite"></p>
+<section id="login"><h2>Entrar</h2><form id="loginForm"><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button>Entrar</button></form></section>
+<section id="provision" class="hide"><h2>Criar organização (administrador)</h2><form id="provisionForm"><label for="orgName">Organização</label><input id="orgName" required maxlength="100"><label for="orgEmail">E-mail do responsável</label><input id="orgEmail" type="email" required><label for="orgPassword">Senha inicial</label><input id="orgPassword" type="password" required minlength="16" autocomplete="new-password"><button>Criar organização</button></form><h3>Vincular instalação GitHub App</h3><form id="connectForm"><label for="workspaceId">ID da organização</label><input id="workspaceId" required><label for="connectProjectId">ID do projeto</label><input id="connectProjectId" required><label for="installationId">ID da instalação</label><input id="installationId" type="number" min="1" required><label for="repositoryId">ID do repositório</label><input id="repositoryId" type="number" min="1" required><button>Vincular repositório autorizado</button></form></section>
+<div id="workspace" class="hide"><button id="logout">Sair</button><section id="membersSection"><h2>Equipe</h2><form id="memberForm" class="hide"><label for="memberEmail">E-mail</label><input id="memberEmail" type="email" required><label for="memberPassword">Senha inicial</label><input id="memberPassword" type="password" minlength="16" required><label for="memberRole">Permissão</label><select id="memberRole"><option value="member">Colaborador</option><option value="viewer">Somente leitura</option></select><button>Adicionar usuário</button></form><ul id="members"></ul></section><section><h2>Projetos</h2><form id="projectForm"><label for="projectName">Nome do projeto</label><input id="projectName" required maxlength="120"><button>Criar projeto</button></form><ul id="projects"></ul></section>
+<section id="detail" class="hide"><h2 id="projectTitle"></h2><h3>GitHub App</h3><ul id="connections"></ul><h4>Eventos recentes</h4><ul id="events"></ul><h3>Ativos</h3><form id="assetForm"><label for="kind">Tipo</label><select id="kind"><option value="web">Aplicação web</option><option value="repository">Repositório</option></select><label for="environment">Ambiente</label><select id="environment"><option value="production">Produção</option><option value="staging">Homologação</option><option value="development">Desenvolvimento</option></select><label for="locator">URL ou owner/repo</label><input id="locator" required maxlength="300"><button>Adicionar ativo</button></form><small>O cadastro é somente inventário: não autoriza acesso nem inicia testes.</small><ul id="assets"></ul>
+<h3>Autorização de domínio</h3><form id="authForm"><label for="authAsset">Ativo web</label><select id="authAsset" required></select><label for="authReference">Referência de autorização</label><input id="authReference" maxlength="300" minlength="15"><button name="action" value="challenge">Gerar TXT</button><button name="action" value="verify">Verificar TXT</button></form><p id="challengeText"></p><div id="runnerSection" class="hide"><h3>Runner local / CI</h3><p>Credencial temporária exclusiva deste projeto. Ao gerar uma nova, a anterior será revogada.</p><button id="runnerCreate">Gerar credencial</button><button id="runnerRevoke">Revogar credencial</button><p id="runnerSecret"></p></div><h3>Execuções de análise</h3><ul id="reports"></ul><h3>Central de achados</h3><form id="importForm"><label for="reportAsset">Ativo relacionado (opcional)</label><select id="reportAsset"></select><label for="reportCommit">Commit (opcional)</label><input id="reportCommit" maxlength="64"><label for="reportFile">Importar relatório normalizado localmente</label><input id="reportFile" type="file" accept=".json,application/json" required><button>Importar</button></form><small>Importe o resultado do adaptador scanner/code_audit.py. Não envie código, tokens ou credenciais.</small><ul id="findings"></ul></section></div></main>
+<script>
+const $=x=>document.getElementById(x);let csrf="",adminCsrf="",pid="",role="",members=[];
+const oauthQuery=new URLSearchParams(location.search);
+if(oauthQuery.has("state"))history.replaceState(null,"",location.pathname);
+const githubControls=document.createElement("div"),githubChoices=document.createElement("ul");
+$("connections").before(githubControls,githubChoices);
+const show=(x,on)=>$(x).classList.toggle("hide",!on);
+const msg=x=>{$("message").textContent=x};
+async function api(path,method="GET",body,token=csrf){
+ const res=await fetch("/api/saas/"+path,{method,headers:{"Content-Type":"application/json","X-CSRF-Token":token},body:body===undefined?undefined:JSON.stringify(body)});
+ const data=await res.json();if(!res.ok)throw Error(data.detail||"Falha na solicitação");return data;
+}
+function run(fn){return async e=>{e?.preventDefault();try{msg("");await fn(e)}catch(err){msg(err.message||"Erro")}}}
+function list(id,rows,render){const box=$(id);box.replaceChildren();for(const r of rows){const li=document.createElement("li");render(li,r);box.append(li)}if(!rows.length){const li=document.createElement("li");li.textContent="Nenhum registro.";box.append(li)}}
+function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=run(fn);return b}
+async function loadMembers(){members=await api("members");list("members",members,(li,m)=>{li.textContent=m.email+" · "+m.role});show("memberForm",role==="owner");}
+async function projects(){list("projects",await api("projects"),(li,p)=>{li.textContent=p.name+" · "+p.id;li.append(button("Abrir",()=>openProject(p)))})}
+async function openProject(p){pid=p.id;$("runnerSecret").textContent="";show("runnerSection",role==="owner");$("projectTitle").textContent=p.name;show("detail",true);
+ githubChoices.replaceChildren();
+ githubControls.replaceChildren();
+ if(role==="owner")githubControls.append(button("Conectar GitHub",async()=>{
+  const {url}=await api("github/start","POST",{projectId:p.id});
+  location.assign(url);
+ }));
+ await refresh()
+}
+async function finishGithub(){
+ const state=oauthQuery.get("state"),code=oauthQuery.get("code");
+ if(!state)return;
+ if(!code)throw Error("A autorização no GitHub não foi concluída.");
+ const result=await api("github/finish","POST",{state,code});
+ const project=await api("projects/"+result.projectId);
+ await openProject(project);
+ if(!result.repositories.length){
+  msg("Instale a Blindora nos repositórios desejados e depois selecione Conectar GitHub.");
+  if(result.installUrl){
+   const link=document.createElement("a");link.href=result.installUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Instalar ou configurar no GitHub";githubControls.append(link);
+  }
+  return;
+ }
+ listGithubChoices(result.repositories,state,project.id);
+}
+function listGithubChoices(repositories,state,projectId){
+ for(const repo of repositories){
+  const item=document.createElement("li");item.textContent=repo.name;
+  item.append(button("Vincular",async()=>{
+   if(pid!==projectId)return;
+   const linked=await api("github/select","POST",{state,choice:repo.id,projectId});
+   githubChoices.replaceChildren();
+   msg("Repositório vinculado: "+linked.fullName);
+   await refresh();
+  }));
+  githubChoices.append(item);
+ }
+}
+async function refresh(){
+ const p=pid;if(!p)return;const [assets,findings,github,reports]=await Promise.all([api("projects/"+p+"/assets"),api("projects/"+p+"/findings"),api("projects/"+p+"/github"),api("projects/"+p+"/reports")]);if(p!==pid)return;
+ list("connections",github.connections,(li,g)=>{li.textContent=g.full_name+" · "+g.default_branch});
+ list("events",github.events,(li,g)=>{li.textContent=g.kind+" · "+g.ref+" · "+g.commit_sha.slice(0,12)});
+ list("reports",reports,(li,r)=>{li.textContent=(r.commit_sha||"Sem commit")+" · "+r.provenance+" · "+r.modules.map(m=>m.tool+": "+m.status).join(", ")});
+ for(const [field,items] of [["authAsset",assets.filter(a=>a.kind==="web")],["reportAsset",assets]]){const select=$(field);select.replaceChildren(new Option("Selecionar", ""));for(const a of items)select.append(new Option(a.locator,a.id));}
+ list("assets",assets,(li,a)=>{li.textContent=a.kind+" · "+a.environment+" · "+a.locator});
+ list("findings",findings,(li,f)=>{li.textContent=f.severity+" · "+f.title+" · "+f.location+" · "+f.status+" · "+f.occurrences+" ocorrência(s)";const s=document.createElement("select");s.setAttribute("aria-label","Estado do achado");for(const [v,t] of [["open","Aberto"],["reviewing","Em revisão"],["accepted_risk","Risco aceito"],["resolved_manual","Resolvido manualmente"]]){const o=document.createElement("option");o.value=v;o.textContent=t;s.append(o)}s.value=f.status;li.append(s,button("Detalhes",async()=>{const d=await api("projects/"+p+"/findings/"+f.id);msg("Observações: "+d.observations.length+" · Alterações: "+d.history.length+" · Responsável: "+(members.find(m=>m.id===d.assignment?.user_id)?.email||"Não atribuído"))}));if(role!=="viewer"){const assignee=document.createElement("select");assignee.setAttribute("aria-label","Responsável");assignee.append(new Option("Manter responsável",""),new Option("Sem responsável","none"));for(const m of members)assignee.append(new Option(m.email,m.id));li.append(assignee,button("Salvar",async()=>{const data={status:s.value};if(assignee.value)data.assigneeId=assignee.value==="none"?null:assignee.value;await api("projects/"+p+"/findings/"+f.id,"PATCH",data);await refresh()}))}});
+}
+async function enter(){const data=await api("session");csrf=data.csrf;role=data.role;show("login",false);show("workspace",true);for(const field of ["projectForm","assetForm","authForm","importForm"])show(field,role!=="viewer");await loadMembers();await projects()}
+$("loginForm").onsubmit=run(async()=>{await api("login","POST",{email:$("email").value,password:$("password").value});$("password").value="";await enter()});
+$("logout").onclick=run(async()=>{await api("logout","POST",{});location.reload()});
+$("projectForm").onsubmit=run(async()=>{await api("projects","POST",{name:$("projectName").value});$("projectName").value="";await projects()});
+$("assetForm").onsubmit=run(async()=>{await api("projects/"+pid+"/assets","POST",{kind:$("kind").value,environment:$("environment").value,locator:$("locator").value});$("locator").value="";await refresh()});
+$("importForm").onsubmit=run(async()=>{const file=$("reportFile").files[0];if(!file||file.size>5*1024*1024)throw Error("Arquivo inválido ou superior a 5 MiB");const data=JSON.parse(await file.text());const batches=Array.isArray(data.batches)?data.batches:[data];const project=pid;const all=batches.flatMap(b=>Array.isArray(b.findings)?b.findings:[]);const report=await api("projects/"+project+"/reports","POST",{assetId:$("reportAsset").value||null,commitSha:$("reportCommit").value.trim(),modules:Array.isArray(data.modules)?data.modules:[]});let n=0;for(let i=0;i<all.length;i+=40){const r=await api("projects/"+project+"/findings","POST",{reportId:report.id,findings:all.slice(i,i+40)});n+=r.accepted}msg(n+" registros importados");$("reportFile").value="";await refresh()});
+$("provisionForm").onsubmit=run(async()=>{const created=await api("provision","POST",{name:$("orgName").value,email:$("orgEmail").value,password:$("orgPassword").value},adminCsrf);$("orgPassword").value="";$("workspaceId").value=created.id;msg("Organização criada: "+created.id)});
+$("runnerCreate").onclick=run(async()=>{if(!confirm("Gerar nova credencial e revogar a anterior?"))return;const data=await api("projects/"+pid+"/runner","POST",{});$("runnerSecret").textContent=data.token+" — copie para FLUXOPEN_RUNNER_TOKEN. Não será exibida novamente."});
+$("runnerRevoke").onclick=run(async()=>{await api("projects/"+pid+"/runner","DELETE",{});$("runnerSecret").textContent="Credencial revogada."});
+$("memberForm").onsubmit=run(async()=>{await api("members","POST",{email:$("memberEmail").value,password:$("memberPassword").value,role:$("memberRole").value});$("memberPassword").value="";await loadMembers()});
+$("authForm").onsubmit=run(async e=>{const result=await api("projects/"+pid+"/authorization","POST",{assetId:$("authAsset").value,action:e.submitter.value,reference:$("authReference").value});$("challengeText").textContent=result.verified?"Controle DNS verificado.":result.name+" TXT "+result.value});
+$("connectForm").onsubmit=run(async()=>{const result=await api("github/connect","POST",{workspaceId:$("workspaceId").value,projectId:$("connectProjectId").value,installationId:Number($("installationId").value),repositoryId:Number($("repositoryId").value)},adminCsrf);msg("Repositório vinculado: "+result.fullName)});
+(async()=>{try{await enter();await finishGithub()}catch(err){if(oauthQuery.has("state"))msg(err.message)}try{const r=await fetch("/api/session");const d=await r.json();if(d.authenticated){adminCsrf=d.csrf;show("provision",true)}}catch{}})();
+</script></html>`;

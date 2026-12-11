@@ -114,9 +114,15 @@ export function buildFriendlyReport(report){
   }
   let warningsZap=null,hasZapPartial=false;
   const knownSubdomains=new Set();
+  const inventory=new Map();
   const auditedHost=host||"";
   for(const m of modules){
     const tool=String(m.tool||"");
+    for(const item of Array.isArray(m.inventory)?m.inventory.slice(0,20):[]){
+      if(item?.kind==="subdomain"&&typeof item.host==="string"&&item.host.endsWith("."+host)&&/^[a-z0-9.-]{1,253}$/.test(item.host)){knownSubdomains.add(item.host);continue;}
+      if(item?.kind!=="endpoint"||typeof item.url!=="string")continue;
+      try{const u=new URL(item.url);if(u.hostname!==host||!["http:","https:"].includes(u.protocol)||u.username||u.password)continue;u.search="";u.hash="";const url=u.toString().slice(0,300);if(inventory.size<100){const row={url,tool};if(Number.isInteger(item.status)&&item.status>=100&&item.status<=599)row.status=item.status;inventory.set(tool+" "+url,row);}}catch{}
+    }
     const excerpt=String(m.excerpt||"").replace(/\\n/g,"\n");
     if(tool==="zap"){
       const matches=[...excerpt.matchAll(/^\s*WARN-NEW:\s*(.+?)\s+\[(\d{5})\]\s+x\s+(\d+)\s*$/gm)];
@@ -149,11 +155,12 @@ export function buildFriendlyReport(report){
   }
   const list=[...items.values()].sort((a,b)=>(ORDER[a.priority]??9)-(ORDER[b.priority]??9)||a.title.localeCompare(b.title,"pt-BR")).slice(0,100);
   const failed=report.status==="failed"||modules.some(m=>m.status==="error");
-  const incomplete=hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
+  const incomplete=report.coverage?.truncated===true||hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
   const caveats=[
     "Auditoria automatizada conservadora: não testa integralmente autenticação, permissões internas, pagamentos ou invasões reais.",
     "Alertas de scanners são indícios que precisam ser confirmados; não equivalem a falhas exploráveis comprovadas."
   ];
+  if(report.coverage?.truncated===true)caveats.push("O limite de transmissão reduziu os achados disponíveis. Ausência no relatório não demonstra correção.");
   if(hasZapPartial)caveats.push("As evidências do ZAP são parciais: houve erro na geração do relatório estruturado. Os avisos em texto foram recuperados.");
   if(knownSubdomains.size)caveats.push("Subdomínios identificados por reconhecimento não foram automaticamente incluídos no escopo da auditoria.");
   if(modules.some(m=>m.status==="skipped"))caveats.push("Ferramentas ignoradas não foram executadas; cobertura limitada ao escopo aplicável.");
@@ -175,6 +182,7 @@ export function buildFriendlyReport(report){
     criticalConfirmed:0,
     items:list,
     discoveredSubdomains:[...knownSubdomains].sort(),
+    discoveredEndpoints:[...inventory.values()],
     caveats,
     incomplete,
     scopeHost:host,

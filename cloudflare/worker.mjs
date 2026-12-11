@@ -1,3 +1,5 @@
+import {SAAS_HTML} from "./saas-panel.mjs";
+import {handleSaas} from "./saas.mjs";
 import { PANEL_HTML } from "./panel.mjs";
 import { buildFriendlyReport, renderFriendlyHtml, friendlyReportFilename } from "./friendly.mjs";
 import { reconcilePending } from "./dispatch.mjs";
@@ -9,7 +11,6 @@ import { registrationOptions, registrationFinish, authenticationOptions, authent
  */
 const TOOL_ORDER = ["zap","nuclei","subfinder","httpx","katana","ffuf","feroxbuster","sqlmap","testssl","nikto"];
 const CONSERVATIVE = new Set(["zap","subfinder","httpx","katana","testssl"]);
-const GH_REPO = "nutricionistaalmeidavh-spec/fluxopen";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BASE_HEADERS = {
@@ -115,7 +116,9 @@ async function login(req,env) {
 }
 async function gh(env,endpoint,opts={}) {
   if(!env.GH_TOKEN)fail(503,"Configure GH_TOKEN como secret no Cloudflare para disparar workflows");
-  const r=await fetch("https://api.github.com/repos/"+GH_REPO+endpoint,{
+  const repository=env.GH_REPO?.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repository||"")||repository.split("/").some(part=>part==="."||part===".."))fail(503,"Configure GH_REPO no formato proprietário/repositório");
+  const r=await fetch("https://api.github.com/repos/"+repository+endpoint,{
     ...opts,headers:{"Authorization":"Bearer "+env.GH_TOKEN,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"FluxOpen",...(opts.headers||{})}
   });
   if(!r.ok)fail(502,"GitHub Actions retornou HTTP "+r.status);
@@ -186,6 +189,55 @@ async function refreshRun(env,row) {
     await env.DB.prepare("UPDATE scans SET run_id=?,status=?,updated=? WHERE id=? AND report IS NULL").bind(run.id,running?"running":(epoch()-row.started>180?"failed":"running"),n,row.id).run();
   }catch{ /* Keep last state. The callback will still finalize the scan. */ }
 }
+// Read-only historical correlation; never interpret absence as a proven fix.
+export function compareReports(previous,current){
+  if(!previous||!current||previous.url!==current.url||previous.mode!==current.mode)
+    throw new Error("Auditorias incompatíveis");
+  const index=report=>{
+    const map=new Map();
+    const host=new URL(report.url).hostname;
+    for(const f of Array.isArray(report.findings)?report.findings:[]){
+      if(!f||typeof f.tool!=="string"||!f.rule_id)continue;
+      let location="";
+      try{
+        const u=new URL(f.url);
+        if(u.hostname===host&&["http:","https:"].includes(u.protocol)&&!u.username&&!u.password){
+          u.search="";u.hash="";location=u.toString().slice(0,300);
+        }
+      }catch{}
+      const item={tool:f.tool.slice(0,30),ruleId:String(f.rule_id).slice(0,120),location};
+      const key=JSON.stringify([item.tool,item.ruleId,item.location]);
+      map.set(key,item);
+    }
+    return map;
+  };
+  const a=index(previous),b=index(current);
+  const comparableTool=(report,tool)=>report.status==="completed"&&report.verification_only!==true&&report.coverage?.truncated!==true&&
+    Array.isArray(report.modules)&&report.modules.some(m=>m.tool===tool&&m.status==="ok");
+  const result={persistent:[],newlyObserved:[],notObserved:[],inconclusive:[],confirmedFixed:0,
+    note:"Correlação por ferramenta, regra e caminho. Ausência, cobertura parcial ou truncamento não demonstram correção."};
+  for(const [key,item] of b){
+    if(a.has(key))result.persistent.push(item);
+    else if(comparableTool(previous,item.tool))result.newlyObserved.push(item);
+    else result.inconclusive.push({...item,reason:"baseline_incomplete"});
+  }
+  for(const [key,item] of a){
+    if(b.has(key))continue;
+    if(comparableTool(current,item.tool))result.notObserved.push(item);
+    else result.inconclusive.push({...item,reason:"current_incomplete"});
+  }
+  return result;
+}
+async function compareStoredReports(env,id,baseline){
+  if(!/^[a-f0-9]{32}$/.test(baseline||"")||id===baseline)fail(422,"Baseline inválida");
+  const current=await env.DB.prepare("SELECT target_id,report FROM scans WHERE id=?").bind(id).first();
+  const previous=await env.DB.prepare("SELECT target_id,report FROM scans WHERE id=?").bind(baseline).first();
+  if(!current?.report||!previous?.report||current.target_id!==previous.target_id)
+    fail(404,"Relatórios comparáveis não encontrados");
+  const a=JSON.parse(previous.report),b=JSON.parse(current.report);
+  if(a.url!==b.url||a.mode!==b.mode)fail(422,"Auditorias incompatíveis");
+  return json({baseline,current:id,...compareReports(a,b)});
+}
 function parseReport(row) {if(!row.report)return null;const report=JSON.parse(row.report);report.friendly=buildFriendlyReport(report);return report;}
 async function detail(req,env,id) {
   if(!/^[a-f0-9]{32}$/.test(id))fail(404,"Auditoria não encontrada");
@@ -239,6 +291,8 @@ export default {
   async fetch(req,env) {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
+      if(path==="/saas"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(SAAS_HTML);}
+      if(path.startsWith("/api/saas/"))return await handleSaas(req,env,auth);
       if(path==="/"&&method==="GET")return content(PANEL_HTML||"<h1>FluxOpen</h1><p>O painel precisa ser publicado.</p>");
       if(path==="/health"&&method==="GET")return json({ok:true,platform:"cloudflare-workers",database:!!env.DB,login_configured:!!env.ADMIN_PASSWORD,github_configured:!!env.GH_TOKEN,signing_configured:!!env.SCAN_SIGNING_SECRET,queue_recovery:"cron"});
       if(!path.startsWith("/api/"))fail(404,"Rota não encontrada");
@@ -305,6 +359,11 @@ export default {
         return json(r.results.map(row=>({...row,tools:JSON.parse(row.tools)})));
       }
       if(path==="/api/scans"&&method==="POST"){await auth(req,env,true);return await createScan(req,env);}
+      const comparison=path.match(/^\/api\/scans\/([a-f0-9]{32})\/compare$/);
+      if(comparison&&method==="GET"){
+        await auth(req,env);
+        return await compareStoredReports(env,comparison[1],url.searchParams.get("baseline"));
+      }
       const match=path.match(/^\/api\/scans\/([a-f0-9]{32})(?:\/(download))?$/);
       if(match&&method==="GET"){
         await auth(req,env);
