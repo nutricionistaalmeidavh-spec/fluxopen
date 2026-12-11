@@ -11,7 +11,6 @@ import { registrationOptions, registrationFinish, authenticationOptions, authent
  */
 const TOOL_ORDER = ["zap","nuclei","subfinder","httpx","katana","ffuf","feroxbuster","sqlmap","testssl","nikto"];
 const CONSERVATIVE = new Set(["zap","subfinder","httpx","katana","testssl"]);
-const GH_REPO = "nutricionistaalmeidavh-spec/fluxopen";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BASE_HEADERS = {
@@ -117,7 +116,9 @@ async function login(req,env) {
 }
 async function gh(env,endpoint,opts={}) {
   if(!env.GH_TOKEN)fail(503,"Configure GH_TOKEN como secret no Cloudflare para disparar workflows");
-  const r=await fetch("https://api.github.com/repos/"+GH_REPO+endpoint,{
+  const repository=env.GH_REPO?.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repository||"")||repository.split("/").some(part=>part==="."||part===".."))fail(503,"Configure GH_REPO no formato proprietário/repositório");
+  const r=await fetch("https://api.github.com/repos/"+repository+endpoint,{
     ...opts,headers:{"Authorization":"Bearer "+env.GH_TOKEN,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"FluxOpen",...(opts.headers||{})}
   });
   if(!r.ok)fail(502,"GitHub Actions retornou HTTP "+r.status);

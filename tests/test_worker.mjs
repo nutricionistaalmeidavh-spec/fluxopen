@@ -24,7 +24,8 @@ test("manifest interoperates with signed Python runner",async()=>{
     mode:"passive",issued:now,expires:now+3600};
   const signed=await encodeManifest(manifest,"x".repeat(40));
   const code="import json,sys; from security import verify_manifest; item=verify_manifest(sys.argv[1],sys.argv[2],'x'*40,resolve=False); print(json.dumps(item))";
-  const payload=execFileSync("python3",["-c",code,signed.packed,signed.signature],{encoding:"utf8"});
+  const python=process.platform==="win32"?"python":"python3";
+  const payload=execFileSync(python,["-c",code,signed.packed,signed.signature],{encoding:"utf8"});
   assert.deepEqual(JSON.parse(payload),manifest);
 });
 test("Worker serves existing dashboard at root", async()=>{

@@ -20,7 +20,9 @@ Nenhum serviço pago é necessário para o núcleo dentro das cotas gratuitas do
 No Cloudflare Worker, configure como secret:
 - ADMIN_PASSWORD: senha forte e exclusiva com pelo menos 12 caracteres.
 - SCAN_SIGNING_SECRET: string aleatória de pelo menos 32 caracteres. Use o MESMO valor no secret GitHub Actions SCAN_SIGNING_SECRET.
-- GH_TOKEN: token fine-grained GitHub restrito ao repositório nutricionistaalmeidavh-spec/fluxopen, com Actions Read and Write.
+- GH_REPO: repositório de automação no formato proprietário/repositório.
+- GH_TOKEN: token fine-grained restrito ao repositório definido em GH_REPO, com Actions Read and Write.
+- FLUXOPEN_CALLBACK_URL: variável de repositório do GitHub Actions com a URL HTTPS do endpoint /api/callback do Worker.
 
 Sem GH_TOKEN, é possível cadastrar alvos e consultar o painel, mas o disparo remoto retorna erro 503 de forma intencional. Nunca salve tokens no código Git ou na interface pública.
 

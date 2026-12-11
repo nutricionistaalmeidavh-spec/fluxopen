@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS saas_github_connections (
  UNIQUE(installation_id,repository_id),
  FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
 );
+CREATE TABLE IF NOT EXISTS saas_github_oauth (
+ state TEXT PRIMARY KEY, session_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+ project_id TEXT NOT NULL, verifier TEXT, repositories TEXT, expires INTEGER NOT NULL,
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS saas_github_oauth_expiry ON saas_github_oauth(expires);
+CREATE INDEX IF NOT EXISTS saas_github_oauth_session ON saas_github_oauth(session_id);
 CREATE TABLE IF NOT EXISTS saas_github_events (
  workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, delivery TEXT NOT NULL,
  repository_id INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, commit_sha TEXT NOT NULL,

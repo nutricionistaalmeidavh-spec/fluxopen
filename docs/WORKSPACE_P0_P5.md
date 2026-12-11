@@ -23,6 +23,8 @@ Administrador provisiona a conta inicial; o responsável cria membros ou leitore
 ## P3 — GitHub App
 Opcional: crie GitHub App com acesso restrito aos repositórios autorizados e permissão Metadata: read, além das permissões necessárias aos eventos Push e Pull request. Configure o webhook HTTPS /api/saas/github/webhook e os secrets SAAS_GH_APP_ID, SAAS_GH_PRIVATE_KEY (PKCS#8) e SAAS_GH_WEBHOOK_SECRET (mínimo 32 caracteres). Nunca exponha essas credenciais. Se a chave GitHub estiver em PKCS#1, converta localmente com openssl pkcs8 -topk8 -nocrypt, mantendo a chave protegida.
 
+Para disponibilizar **Conectar GitHub** em homologação, configure `SAAS_GH_CLIENT_ID`, o secret `SAAS_GH_CLIENT_SECRET` e `SAAS_GH_CALLBACK_URL`. Use a mesma URL HTTPS do painel `/saas` na variável e no campo **Callback URL** da GitHub App. Se necessário, ajuste `SAAS_GH_APP_SLUG` para o identificador da App. Aplique `saas-schema.sql` no banco de homologação antes do teste. O responsável pelo workspace autoriza a App, seleciona um repositório acessível e vincula ao projeto. O token do usuário é usado na consulta ao GitHub e descartado.
+
 Após instalar o App na conta do cliente com consentimento, o administrador informa IDs da organização, projeto, instalação e repositório. O servidor verifica a permissão via GitHub, obtém somente metadados e descarta o token temporário. Eventos HMAC válidos de push/PR são registrados de maneira idempotente no projeto associado. Um commit importado pode ser correlacionado a um evento; isso não prova a autenticidade da análise enviada. Não são armazenados arquivos privados, corpo integral dos webhooks ou tokens pessoais.
 
 ## P4 — Segurança de código

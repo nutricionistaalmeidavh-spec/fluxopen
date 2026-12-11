@@ -1,4 +1,4 @@
-import {connectRepository,githubWebhook} from "./saas-github.mjs";
+import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
@@ -161,6 +161,17 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
   if(path==="login"&&method==="POST")return await login(req,env);
   const user=await auth(req,env,!["GET","HEAD"].includes(method));
+  const githubFlow=path.match(/^github\/(start|finish|select)$/);
+  if(githubFlow&&method==="POST"){
+   if(user.role!=="owner")fail(403,"Apenas responsável");
+   if(env.SAAS_GH_CALLBACK_URL!==new URL("/saas",req.url).href)fail(503,"Configure a URL de autorização GitHub deste ambiente");
+   const data=await body(req),action=githubFlow[1];
+   if(action!=="finish"){
+    if(!/^[a-f0-9-]{36}$/.test(data.projectId||""))fail(422,"Projeto inválido");
+    await project(env,user,data.projectId);
+   }
+   return json(await ownerGithub(env,user,data,action,data.projectId));
+  }
   if(path==="session"&&method==="GET")return json({csrf:user.csrf,role:user.role,workspaceId:user.workspace_id});
   if(path==="logout"&&method==="POST"){
    const token=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("fluxopen_saas=")).slice(14);

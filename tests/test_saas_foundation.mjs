@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
+import {createHash,generateKeyPairSync} from "node:crypto";
 import {handleSaas} from "../cloudflare/saas.mjs";
 function fixture(){
  const sql=new DatabaseSync(":memory:");
@@ -40,6 +41,50 @@ test("repository metadata and findings remain tenant-scoped",async()=>{
  assert.equal((await req(env,path,"GET",undefined,b)).status,404);
 });
 test("feature disabled by default",async()=>{assert.equal((await req({},"projects")).status,404)});
+
+test("GitHub OAuth binds one authorized repository to the initiating session and project",async t=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});
+ Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:privateKey,SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas"});
+ const project=await (await req(env,"projects","POST",{name:"Repository"},a)).json();
+ const start=await req(env,"github/start","POST",{projectId:project.id},a);
+ assert.equal(start.status,200);
+ const authorization=new URL((await start.json()).url),state=authorization.searchParams.get("state");
+ assert.equal(authorization.origin,"https://github.com");
+ assert.equal((await req(env,"github/start","POST",{projectId:project.id},b)).status,404);
+ assert.equal((await req(env,"github/finish","POST",{state,code:"test-code"},b)).status,403);
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  const target=new URL(url);
+  switch(target.pathname){
+   case "/login/oauth/access_token":
+    assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"),authorization.searchParams.get("code_challenge"));
+    return Response.json({access_token:"user-test-token"});
+   case "/user/installations":
+    assert.equal(options.headers.Authorization,"Bearer user-test-token");
+    return Response.json({installations:[{id:11,app_id:6167432}]});
+   case "/user/installations/11/repositories":
+    return Response.json({repositories:[{id:22,full_name:"owner/repo"}]});
+   case "/app/installations/11/access_tokens":
+    assert.deepEqual(JSON.parse(options.body),{repository_ids:[22],permissions:{metadata:"read"}});
+    return Response.json({token:"installation-test-token"});
+   case "/repositories/22":
+    return Response.json({id:22,full_name:"owner/repo",default_branch:"main"});
+   default:
+    throw Error("Unexpected GitHub endpoint");
+  }
+ });
+ const finish=await req(env,"github/finish","POST",{state,code:"test-code"},a);
+ assert.equal(finish.status,200);
+ const result=await finish.json();
+ assert.equal(result.projectId,project.id);
+ assert.equal(result.repositories[0].name,"owner/repo");
+ assert.equal((await req(env,"github/finish","POST",{state,code:"test-code"},a)).status,422);
+ assert.equal((await req(env,"github/select","POST",{state,projectId:project.id,choice:"22"},a)).status,422);
+ const selection={state,projectId:project.id,choice:result.repositories[0].id};
+ assert.equal((await req(env,"github/select","POST",selection,a)).status,200);
+ assert.equal((await req(env,"github/select","POST",selection,a)).status,403);
+ assert.equal(env.sql.prepare("SELECT count(*) AS n FROM saas_github_connections WHERE repository_id=22 AND project_id=?").get(project.id).n,1);
+});
 
 test("signed GitHub delivery is scoped to verified repository and deduplicated",async()=>{
  const env=fixture();env.SAAS_GH_WEBHOOK_SECRET="test-secret-".repeat(4);

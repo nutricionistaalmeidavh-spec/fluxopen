@@ -33,14 +33,77 @@ export async function connectRepository(req,env,adminAuth){
  let data;try{data=JSON.parse(new TextDecoder().decode(await boundedBody(req,8192)))}catch(e){if(e.status)throw e;fail(400,"JSON inválido")}
  if(!data||!Number.isSafeInteger(data.installationId)||data.installationId<1||!Number.isSafeInteger(data.repositoryId)||data.repositoryId<1||!/^[a-f0-9-]{36}$/.test(data.workspaceId||"")||!/^[a-f0-9-]{36}$/.test(data.projectId||""))fail(422,"Identificadores inválidos");
  if(!await db(env,"SELECT id FROM saas_projects WHERE workspace_id=? AND id=?",data.workspaceId,data.projectId).first())fail(404,"Projeto não encontrado");
+ return json(await linkRepository(env,data),201);
+}
+async function linkRepository(env,data){
  const appToken=await jwt(env);
  // Request a token for this repository only. GitHub rejects repositories outside the installation.
  const issued=await github("/app/installations/"+data.installationId+"/access_tokens",appToken,{method:"POST",body:JSON.stringify({repository_ids:[data.repositoryId],permissions:{metadata:"read"}})});
  if(typeof issued.token!=="string")fail(502,"Token de instalação ausente");
  const repository=await github("/repositories/"+data.repositoryId,issued.token);
  if(repository.id!==data.repositoryId||typeof repository.full_name!=="string"||typeof repository.default_branch!=="string")fail(502,"Metadados incompatíveis");
- await db(env,"INSERT INTO saas_github_connections(workspace_id,project_id,installation_id,repository_id,full_name,default_branch,connected) VALUES (?,?,?,?,?,?,?)",data.workspaceId,data.projectId,data.installationId,data.repositoryId,repository.full_name,repository.default_branch,sec()).run();
- return json({repositoryId:repository.id,fullName:repository.full_name,defaultBranch:repository.default_branch},201);
+ const result=await db(env,"INSERT INTO saas_github_connections(workspace_id,project_id,installation_id,repository_id,full_name,default_branch,connected) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",data.workspaceId,data.projectId,data.installationId,data.repositoryId,repository.full_name,repository.default_branch,sec()).run();
+ if(!result.meta.changes&&!await db(env,"SELECT 1 AS linked FROM saas_github_connections WHERE workspace_id=? AND project_id=? AND installation_id=? AND repository_id=?",data.workspaceId,data.projectId,data.installationId,data.repositoryId).first())fail(409,"Repositório indisponível para este projeto");
+ return {repositoryId:repository.id,fullName:repository.full_name,defaultBranch:repository.default_branch};
+}
+const nonce=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const validNonce=value=>typeof value==="string"&&/^[\w-]{43}$/.test(value);
+
+export async function ownerGithub(env,user,data,action,projectId){
+ const clientId=env.SAAS_GH_CLIENT_ID,clientSecret=env.SAAS_GH_CLIENT_SECRET;
+ const callback=env.SAAS_GH_CALLBACK_URL;
+ if(!clientId||!clientSecret||!env.SAAS_GH_PRIVATE_KEY||!callback)fail(503,"Conexão GitHub indisponível");
+ const session=user.csrf;
+ if(action==="start"){
+  const state=nonce(),verifier=nonce();
+  const challenge=b64(await crypto.subtle.digest("SHA-256",enc.encode(verifier)));
+  await db(env,"DELETE FROM saas_github_oauth WHERE expires<=? OR session_id=?",sec(),session).run();
+  await db(env,"INSERT INTO saas_github_oauth(state,session_id,workspace_id,project_id,verifier,expires) VALUES (?,?,?,?,?,?)",state,session,user.workspace_id,projectId,verifier,sec()+600).run();
+  const authorize=new URL("https://github.com/login/oauth/authorize");
+  authorize.search=new URLSearchParams({client_id:clientId,redirect_uri:callback,state,code_challenge:challenge,code_challenge_method:"S256"});
+  return {url:authorize.href};
+ }
+ if(!validNonce(data.state))fail(422,"Autorização inválida");
+ const flow=await db(env,"SELECT project_id,verifier,repositories FROM saas_github_oauth WHERE state=? AND session_id=? AND workspace_id=? AND expires>?",data.state,session,user.workspace_id,sec()).first();
+ if(!flow)fail(403,"Autorização expirada ou pertencente a outra sessão");
+ if(action==="finish"){
+  if(!flow.verifier||typeof data.code!=="string"||data.code.length>256||!data.code)fail(422,"Código de autorização inválido");
+  const claimed=await db(env,"UPDATE saas_github_oauth SET verifier=NULL WHERE state=? AND session_id=? AND verifier=?",data.state,session,flow.verifier).run();
+  if(!claimed.meta.changes)fail(409,"Autorização já processada");
+  const response=await fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"error",headers:{Accept:"application/json"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,redirect_uri:callback,code:data.code,code_verifier:flow.verifier})});
+  if(!response.ok)fail(502,"GitHub não concluiu a autorização");
+  const {access_token:token}=await response.json();
+  if(typeof token!=="string"||!token)fail(403,"GitHub não concedeu acesso");
+  const repositories=[];
+  let remaining=35;
+  for(let page=1;page<=10&&remaining>0;page++){
+   remaining--;
+   const {installations}=await github("/user/installations?per_page=10&page="+page,token);
+   for(const installation of installations){
+    if(!Number.isSafeInteger(installation.id)||installation.app_id!==Number(env.SAAS_GH_APP_ID)||installation.suspended_at)continue;
+    for(let repoPage=1;repoPage<=10&&remaining>0;repoPage++){
+     remaining--;
+     const result=await github("/user/installations/"+installation.id+"/repositories?per_page=100&page="+repoPage,token);
+     for(const repo of result.repositories){
+      if(Number.isSafeInteger(repo.id)&&typeof repo.full_name==="string")repositories.push({id:nonce(),installationId:installation.id,repositoryId:repo.id,name:repo.full_name});
+     }
+     if(result.repositories.length<100||repositories.length>=500)break;
+    }
+    if(repositories.length>=500||remaining===0)break;
+   }
+   if(installations.length<10||repositories.length>=500)break;
+  }
+  const choices=repositories.slice(0,500);
+  await db(env,"UPDATE saas_github_oauth SET repositories=? WHERE state=? AND session_id=?",JSON.stringify(choices),data.state,session).run();
+  const slug=env.SAAS_GH_APP_SLUG||"blindora";
+  const installUrl=/^[a-z0-9-]+$/.test(slug)?"https://github.com/apps/"+slug+"/installations/new":null;
+  return {projectId:flow.project_id,repositories:choices.map(({id,name})=>({id,name})),installUrl};
+ }
+ const selected=JSON.parse(flow.repositories||"[]").find(repo=>repo.id===data.choice);
+ if(!selected||projectId!==flow.project_id)fail(422,"Repositório não autorizado para este projeto");
+ const claimed=await db(env,"DELETE FROM saas_github_oauth WHERE state=? AND session_id=? AND expires>?",data.state,session,sec()).run();
+ if(!claimed.meta.changes)fail(409,"Autorização já processada");
+ return linkRepository(env,{...selected,workspaceId:user.workspace_id,projectId});
 }
 export async function githubWebhook(req,env){
  if(typeof env.SAAS_GH_WEBHOOK_SECRET!=="string"||env.SAAS_GH_WEBHOOK_SECRET.length<32)fail(503,"Webhook não configurado");
