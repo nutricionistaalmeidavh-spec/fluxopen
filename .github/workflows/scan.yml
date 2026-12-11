@@ -50,7 +50,8 @@ jobs:
         if: always()
         env:
           SCAN_SIGNING_SECRET: ${{ secrets.SCAN_SIGNING_SECRET }}
-          FLUXOPEN_CALLBACK_URL: https://fluxopen-security.nutricionistaalmeidavh.workers.dev/api/callback
+          # Configure em Settings → Secrets and variables → Actions → Variables.
+          FLUXOPEN_CALLBACK_URL: ${{ vars.FLUXOPEN_CALLBACK_URL }}
           FLUXOPEN_PAYLOAD: ${{ inputs.payload }}
           FLUXOPEN_SCAN_ID: ${{ inputs.scan_id }}
         run: |
@@ -61,6 +62,8 @@ jobs:
           import os
           from pathlib import Path
           import urllib.request
+          if not os.environ.get("FLUXOPEN_CALLBACK_URL", "").startswith("https://"):
+              raise RuntimeError("Defina a variável de repositório FLUXOPEN_CALLBACK_URL (https://SEU-WORKER/api/callback)")
           report = Path(os.environ["RUNNER_TEMP"]) / "fluxopen" / "report.json"
           key = os.getenv("SCAN_SIGNING_SECRET", "")
           if len(key) < 32:

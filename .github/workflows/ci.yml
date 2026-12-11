@@ -33,6 +33,8 @@ jobs:
         run: node --test tests/test_passkeys.mjs
       - name: Testar recuperação idempotente de auditorias
         run: node --test tests/test_dispatch.mjs
+      - name: SaaS — contas, verificação de domínio, planos, Asaas, IA, agendamentos e alertas
+        run: node --test tests/test_saas.mjs
       - name: Validar JavaScript do painel Cloudflare
         run: |
           node --test tests/test_panel_compile.mjs

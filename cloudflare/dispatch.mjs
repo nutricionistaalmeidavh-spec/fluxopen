@@ -54,7 +54,7 @@ export async function reconcilePending(env,{now=epoch(),github,signManifest}={})
       );
       await github(env,"/actions/workflows/scan.yml/dispatches",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({ref:"main",inputs:{
+        body:JSON.stringify({ref:env.GH_REF||"main",inputs:{
           payload:packed,signature,scan_id:row.id,verification_only:"false"
         }})
       });

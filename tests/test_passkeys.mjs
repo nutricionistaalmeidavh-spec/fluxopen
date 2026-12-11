@@ -7,7 +7,7 @@ import {
 } from "../cloudflare/webauthn.mjs";
 
 const enc=new TextEncoder();
-const origin="https://fluxopen-security.nutricionistaalmeidavh.workers.dev";
+const origin="https://fluxopen.cliente-exemplo.com.br";
 const host=new URL(origin).hostname;
 const cat=(...parts)=>Uint8Array.from(parts.flatMap(p=>[...p]));
 const header=(major,n)=>{

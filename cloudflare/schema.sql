@@ -54,3 +54,5 @@ CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expire ON webauthn_challenges
 
 -- Idempotency claims for recovering queued GitHub Actions scans.
 CREATE TABLE IF NOT EXISTS scan_dispatch (scan_id TEXT PRIMARY KEY,claimed_at INTEGER NOT NULL);
+
+-- Instalações novas: depois deste arquivo, aplique cloudflare/migrations/0002_saas.sql.
