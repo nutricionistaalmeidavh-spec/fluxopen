@@ -155,11 +155,12 @@ export function buildFriendlyReport(report){
   }
   const list=[...items.values()].sort((a,b)=>(ORDER[a.priority]??9)-(ORDER[b.priority]??9)||a.title.localeCompare(b.title,"pt-BR")).slice(0,100);
   const failed=report.status==="failed"||modules.some(m=>m.status==="error");
-  const incomplete=hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
+  const incomplete=report.coverage?.truncated===true||hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
   const caveats=[
     "Auditoria automatizada conservadora: não testa integralmente autenticação, permissões internas, pagamentos ou invasões reais.",
     "Alertas de scanners são indícios que precisam ser confirmados; não equivalem a falhas exploráveis comprovadas."
   ];
+  if(report.coverage?.truncated===true)caveats.push("O limite de transmissão reduziu os achados disponíveis. Ausência no relatório não demonstra correção.");
   if(hasZapPartial)caveats.push("As evidências do ZAP são parciais: houve erro na geração do relatório estruturado. Os avisos em texto foram recuperados.");
   if(knownSubdomains.size)caveats.push("Subdomínios identificados por reconhecimento não foram automaticamente incluídos no escopo da auditoria.");
   if(modules.some(m=>m.status==="skipped"))caveats.push("Ferramentas ignoradas não foram executadas; cobertura limitada ao escopo aplicável.");
