@@ -1,3 +1,4 @@
+import {connectRepository,githubWebhook} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
@@ -83,6 +84,8 @@ export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
+  if(path==="github/webhook"&&method==="POST")return await githubWebhook(req,env);
+  if(path==="github/connect"&&method==="POST")return await connectRepository(req,env,adminAuth);
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
   if(path==="login"&&method==="POST")return await login(req,env);
   const user=await auth(req,env,!["GET","HEAD"].includes(method));
@@ -97,10 +100,15 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="POST"){const b=await body(req),name=bounded(b.name,120),pid=id();
     await db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?)",user.workspace_id,pid,name,now()).run();return json({id:pid,name},201);}
   }
-  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings)(?:\/([a-f0-9]{64}))?)?$/);
+  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github)(?:\/([a-f0-9]{64}))?)?$/);
   if(!match)fail(404,"Rota não encontrada");
   const [,pid,section,fid]=match,p=await project(env,user,pid);
   if(!section&&method==="GET")return json(p);
+  if(section==="github"&&!fid&&method==="GET"){
+   const connections=(await db(env,"SELECT repository_id,full_name,default_branch,connected FROM saas_github_connections WHERE workspace_id=? AND project_id=? LIMIT 100",user.workspace_id,pid).all()).results;
+   const events=(await db(env,"SELECT repository_id,kind,ref,commit_sha,received FROM saas_github_events WHERE workspace_id=? AND project_id=? ORDER BY received DESC LIMIT 100",user.workspace_id,pid).all()).results;
+   return json({connections,events});
+  }
   if(section==="assets"&&!fid){
    if(method==="GET")return json((await db(env,"SELECT id,kind,environment,locator,created FROM saas_assets WHERE workspace_id=? AND project_id=? LIMIT 500",user.workspace_id,pid).all()).results);
    if(method==="POST"){const b=await body(req),kind=b.kind,environment=b.environment;let locator=bounded(b.locator,300);
