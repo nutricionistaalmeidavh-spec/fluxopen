@@ -52,7 +52,9 @@ jobs:
           if len(secret) < 32:
               raise RuntimeError("SCAN_SIGNING_SECRET ausente no GitHub Actions")
           data = json.loads(report.read_text())
+          original_count = max(len(data.get("findings", [])), int(data.get("coverage", {}).get("findings_observed", 0)))
           data["findings"] = data.get("findings", [])[:60]
+          data["coverage"] = {"findings_observed": original_count, "findings_transmitted": len(data["findings"]), "truncated": original_count > len(data["findings"])}
           for module in data.get("modules", []):
               module["excerpt"] = str(module.get("excerpt", ""))[:4000]
           raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
