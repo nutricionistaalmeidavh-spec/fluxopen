@@ -36,3 +36,19 @@ CREATE TABLE IF NOT EXISTS saas_findings (
  FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
 );
 CREATE INDEX IF NOT EXISTS saas_findings_project ON saas_findings(workspace_id,project_id,last_seen);
+
+-- GitHub App connections: installation ID is provisioned only by the administrator.
+CREATE TABLE IF NOT EXISTS saas_github_connections (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, installation_id INTEGER NOT NULL,
+ repository_id INTEGER NOT NULL, full_name TEXT NOT NULL, default_branch TEXT NOT NULL,
+ connected INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,repository_id),
+ UNIQUE(installation_id,repository_id),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_github_events (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, delivery TEXT NOT NULL,
+ repository_id INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, commit_sha TEXT NOT NULL,
+ received INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,delivery),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_github_events_project ON saas_github_events(workspace_id,project_id,received);
