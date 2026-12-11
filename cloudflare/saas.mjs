@@ -29,7 +29,7 @@ async function auth(req,env,write){
  if(!/^[a-f0-9]{64}$/.test(token||""))fail(401,"Faça login");
  const row=await db(env,"SELECT u.id,u.workspace_id,u.role,s.csrf FROM saas_sessions s JOIN saas_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?",await digest(token),now()).first();
  if(!row)fail(401,"Sessão inválida");
- if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer")fail(403,"Somente leitura");}
+ if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer"&&!new URL(req.url).pathname.endsWith("/logout"))fail(403,"Somente leitura");}
  return row;
 }
 async function project(env,user,pid){
@@ -93,8 +93,10 @@ async function authorization(env,user,pid,b){
   const payload=await res.json();values=(Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===16).map(a=>String(a.data).replace(/^"|"$/g,""));
  }
  if(!Array.isArray(values)||!values.includes(proof.challenge))fail(422,"Registro TXT não encontrado");
- await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,b.assetId,proof.challenge).run();
- return json({verified:true,validUntil:now()+7*86400,note:"Prova de controle DNS; não substitui autorização legal."});
+ const expires=now()+7*86400;
+ const saved=await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),expires,user.workspace_id,pid,b.assetId,proof.challenge).run();
+ if(Number(saved.meta?.changes)!==1)fail(409,"Desafio alterado; tente novamente");
+ return json({verified:true,validUntil:expires,note:"Prova de controle DNS; não substitui autorização legal."});
 }
 async function createReport(env,user,pid,b){
  const assetId=b.assetId||null,commit=b.commitSha||"";
