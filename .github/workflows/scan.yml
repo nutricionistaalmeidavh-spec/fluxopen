@@ -78,12 +78,15 @@ jobs:
                   "error": "Runner interrompido antes de produzir relatório. Consulte o GitHub Actions."
               }
           # Limit callback size to the 180 KB Worker request limit.
+          original_count = len(data.get("findings", []))
           data["findings"] = data.get("findings", [])[:80]
+          data["coverage"] = {"findings_observed": original_count, "findings_transmitted": len(data["findings"]), "truncated": original_count > len(data["findings"])}
           for item in data.get("modules", []):
               item["excerpt"] = str(item.get("excerpt", ""))[:3500]
           body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
           if len(body) >= 160000:
               data["findings"] = data["findings"][:30]
+              data["coverage"].update(findings_transmitted=len(data["findings"]), truncated=original_count > len(data["findings"]))
               body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
           signature = hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
           request = urllib.request.Request(
