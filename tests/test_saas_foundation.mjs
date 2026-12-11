@@ -85,3 +85,29 @@ test("report observations are idempotent and distinguish user import from verifi
  const detail=await (await req(env,path+"/findings/"+rows[0].id,"GET",undefined,a)).json();
  assert.equal(detail.observations.length,1);
 });
+
+test("runner credentials are project scoped, code only and revocable",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const pa=await (await req(env,"projects","POST",{name:"A"},a)).json();
+ const pb=await (await req(env,"projects","POST",{name:"B"},b)).json();
+ const other=await (await req(env,"projects/"+pb.id+"/reports","POST",{modules:[]},b)).json();
+ const created=await (await req(env,"projects/"+pa.id+"/runner","POST",{},a)).json();
+ const upload=(path,body)=>handleSaas(new Request("https://flux.example.org/api/saas/runner/"+path,{method:"POST",headers:{"authorization":"Bearer "+created.token,"content-type":"application/json"},body:JSON.stringify(body)}),env,async()=>{});
+ const report=await upload("report",{modules:[{tool:"trivy",status:"completed",findings:1}]});
+ assert.equal(report.status,201);
+ const rid=(await report.json()).id;
+ const f={tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"};
+ assert.equal((await upload("findings",{reportId:other.id,findings:[f]})).status,404);
+ assert.equal((await upload("findings",{reportId:rid,findings:[f]})).status,200);
+ assert.equal((await upload("report",{modules:[{tool:"zap",status:"ok"}]})).status,422);
+ assert.equal((await req(env,"projects/"+pa.id+"/runner","DELETE",{},a)).status,200);
+ assert.equal((await upload("report",{modules:[]})).status,401);
+});
+test("viewer cannot mutate and can end session",async()=>{
+ const env=fixture(),a=await account(env,"owner@example.org");
+ assert.equal((await req(env,"members","POST",{email:"viewer@example.org",password:"long-example-password-123",role:"viewer"},a)).status,201);
+ const l=await req(env,"login","POST",{email:"viewer@example.org",password:"long-example-password-123"});
+ const v={cookie:l.headers.get("set-cookie").split(";")[0],csrf:(await l.json()).csrf};
+ assert.equal((await req(env,"projects","POST",{name:"Not allowed"},v)).status,403);
+ assert.equal((await req(env,"logout","POST",{},v)).status,200);
+});
