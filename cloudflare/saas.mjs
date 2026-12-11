@@ -136,10 +136,26 @@ async function ingest(env,user,pid,b){
  if(rows.length)await batch(env,rows);
  return json({accepted:rows.length});
 }
+async function runnerUser(req,env){
+ const match=(req.headers.get("authorization")||"").match(/^Bearer ([a-f0-9]{64})$/);
+ if(!match)fail(401,"Credencial do runner inválida");
+ const row=await db(env,"SELECT t.workspace_id,t.project_id,t.created_by AS id FROM saas_runner_tokens t JOIN saas_users u ON u.id=t.created_by AND u.workspace_id=t.workspace_id WHERE t.token_hash=? AND t.expires>? AND u.role='owner'",await digest(match[1]),now()).first();
+ if(!row)fail(401,"Credencial do runner expirada ou revogada");return row;
+}
 export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
+  if(path==="runner/report"&&method==="POST"){
+   const user=await runnerUser(req,env),b=await body(req);
+   if(!Array.isArray(b.modules)||b.modules.some(m=>!["opengrep","gitleaks","osv-scanner","trivy"].includes(m?.tool)))fail(422,"Runner restrito a análise de código");
+   return await createReport(env,user,user.project_id,b);
+  }
+  if(path==="runner/findings"&&method==="POST"){
+   const user=await runnerUser(req,env),b=await body(req);
+   if(!b.reportId||!Array.isArray(b.findings)||b.findings.some(f=>!["opengrep","gitleaks","osv-scanner","trivy"].includes(f?.tool)))fail(422,"Relatório de código obrigatório");
+   return await ingest(env,user,user.project_id,b);
+  }
   if(path==="github/webhook"&&method==="POST")return await githubWebhook(req,env);
   if(path==="github/connect"&&method==="POST")return await connectRepository(req,env,adminAuth);
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
@@ -166,10 +182,17 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="POST"){const b=await body(req),name=bounded(b.name,120),pid=id();
     await db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?)",user.workspace_id,pid,name,now()).run();return json({id:pid,name},201);}
   }
-  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github|authorization|reports)(?:\/([a-f0-9]{64}))?)?$/);
+  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github|authorization|reports|runner)(?:\/([a-f0-9]{64}))?)?$/);
   if(!match)fail(404,"Rota não encontrada");
   const [,pid,section,fid]=match,p=await project(env,user,pid);
   if(!section&&method==="GET")return json(p);
+  if(section==="runner"&&!fid&&["POST","DELETE"].includes(method)){
+   if(user.role!=="owner")fail(403,"Apenas responsável");
+   if(method==="DELETE"){await db(env,"DELETE FROM saas_runner_tokens WHERE workspace_id=? AND project_id=?",user.workspace_id,pid).run();return json({ok:true});}
+   const token=random(),expires=now()+30*86400;
+   await db(env,"INSERT INTO saas_runner_tokens(workspace_id,project_id,token_hash,created_by,expires) VALUES (?,?,?,?,?) ON CONFLICT(workspace_id,project_id) DO UPDATE SET token_hash=excluded.token_hash,created_by=excluded.created_by,expires=excluded.expires",user.workspace_id,pid,await digest(token),user.id,expires).run();
+   return json({token,expires},201);
+  }
   if(section==="authorization"&&!fid&&method==="POST")return await authorization(env,user,pid,await body(req));
   if(section==="reports"&&!fid){
    if(method==="POST")return await createReport(env,user,pid,await body(req));
