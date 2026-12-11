@@ -211,7 +211,7 @@ export function compareReports(previous,current){
     return map;
   };
   const a=index(previous),b=index(current);
-  const comparableTool=(report,tool)=>report.status==="completed"&&report.verification_only!==true&&
+  const comparableTool=(report,tool)=>report.status==="completed"&&report.verification_only!==true&&report.coverage?.truncated!==true&&
     Array.isArray(report.modules)&&report.modules.some(m=>m.tool===tool&&m.status==="ok");
   const result={persistent:[],newlyObserved:[],notObserved:[],inconclusive:[],confirmedFixed:0,
     note:"Correlação por ferramenta, regra e caminho. Ausência, cobertura parcial ou truncamento não demonstram correção."};
