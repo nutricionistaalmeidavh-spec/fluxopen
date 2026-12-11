@@ -59,3 +59,29 @@ test("signed GitHub delivery is scoped to verified repository and deduplicated",
  assert.ok(!JSON.stringify(result).includes("not persisted"));
  assert.equal((await req(env,"projects/"+p.id+"/github","GET",undefined,b)).status,404);
 });
+
+test("authorization requires an actual matching DNS proof and stays tenant scoped",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const asset=await (await req(env,"projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:"https://example.org/"},a)).json();
+ const path="projects/"+p.id+"/authorization";
+ const challenge=await (await req(env,path,"POST",{assetId:asset.id,action:"challenge",reference:"Authorized by system owner"},a)).json();
+ env.SAAS_RESOLVE_TXT=async()=>["wrong"];
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,422);
+ env.SAAS_RESOLVE_TXT=async name=>{assert.equal(name,"_fluxopen-verification.example.org");return [challenge.value]};
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,200);
+ assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},b)).status,404);
+});
+test("report observations are idempotent and distinguish user import from verified GitHub event",async()=>{
+ const env=fixture(),a=await account(env,"a@example.org");
+ const p=await (await req(env,"projects","POST",{name:"App"},a)).json();
+ const path="projects/"+p.id;
+ const report=await (await req(env,path+"/reports","POST",{commitSha:"a".repeat(40),modules:[{tool:"trivy",status:"completed",findings:1}]},a)).json();
+ assert.equal(report.provenance,"manual");
+ const finding={tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"};
+ for(let i=0;i<2;i++)assert.equal((await req(env,path+"/findings","POST",{reportId:report.id,findings:[finding]},a)).status,200);
+ const rows=await (await req(env,path+"/findings","GET",undefined,a)).json();
+ assert.equal(rows[0].occurrences,1);
+ const detail=await (await req(env,path+"/findings/"+rows[0].id,"GET",undefined,a)).json();
+ assert.equal(detail.observations.length,1);
+});
