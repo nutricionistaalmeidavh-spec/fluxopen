@@ -52,3 +52,54 @@ CREATE TABLE IF NOT EXISTS saas_github_events (
  FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
 );
 CREATE INDEX IF NOT EXISTS saas_github_events_project ON saas_github_events(workspace_id,project_id,received);
+
+-- Explicit authorization and audit run provenance.
+CREATE TABLE IF NOT EXISTS saas_authorizations (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+ challenge TEXT NOT NULL, reference TEXT NOT NULL, verified_at INTEGER NOT NULL DEFAULT 0,
+ expires INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,asset_id),
+ FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_reports (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL,
+ asset_id TEXT, commit_sha TEXT NOT NULL DEFAULT '', modules TEXT NOT NULL,
+ provenance TEXT NOT NULL CHECK(provenance IN ('manual','github_event')),
+ created INTEGER NOT NULL, created_by TEXT NOT NULL,
+ PRIMARY KEY(workspace_id,project_id,id),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_observations (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, finding_id TEXT NOT NULL, report_id TEXT NOT NULL,
+ seen INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,finding_id,report_id),
+ FOREIGN KEY(workspace_id,project_id,finding_id) REFERENCES saas_findings(workspace_id,project_id,id),
+ FOREIGN KEY(workspace_id,project_id,report_id) REFERENCES saas_reports(workspace_id,project_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_finding_assignments (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, finding_id TEXT NOT NULL, user_id TEXT NOT NULL,
+ PRIMARY KEY(workspace_id,project_id,finding_id),
+ FOREIGN KEY(workspace_id,project_id,finding_id) REFERENCES saas_findings(workspace_id,project_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_finding_history (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, finding_id TEXT NOT NULL,
+ actor_id TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL,
+ FOREIGN KEY(workspace_id,project_id,finding_id) REFERENCES saas_findings(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_reports_project ON saas_reports(workspace_id,project_id,created);
+CREATE INDEX IF NOT EXISTS saas_history_finding ON saas_finding_history(workspace_id,project_id,finding_id,created);
+CREATE TRIGGER IF NOT EXISTS saas_project_cap BEFORE INSERT ON saas_projects
+WHEN (SELECT COUNT(*) FROM saas_projects WHERE workspace_id=NEW.workspace_id)>=100
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE TRIGGER IF NOT EXISTS saas_user_cap BEFORE INSERT ON saas_users
+WHEN (SELECT COUNT(*) FROM saas_users WHERE workspace_id=NEW.workspace_id)>=100
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE TRIGGER IF NOT EXISTS saas_asset_cap BEFORE INSERT ON saas_assets
+WHEN (SELECT COUNT(*) FROM saas_assets WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=1000
+AND NOT EXISTS(SELECT 1 FROM saas_assets WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id AND kind=NEW.kind AND environment=NEW.environment AND locator=NEW.locator)
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE TRIGGER IF NOT EXISTS saas_finding_cap BEFORE INSERT ON saas_findings
+WHEN (SELECT COUNT(*) FROM saas_findings WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=20000
+AND NOT EXISTS(SELECT 1 FROM saas_findings WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id AND id=NEW.id)
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE TRIGGER IF NOT EXISTS saas_report_cap BEFORE INSERT ON saas_reports
+WHEN (SELECT COUNT(*) FROM saas_reports WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=10000
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
