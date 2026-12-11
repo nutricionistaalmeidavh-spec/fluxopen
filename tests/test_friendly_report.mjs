@@ -2,22 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildFriendlyReport, renderFriendlyHtml } from "../cloudflare/friendly.mjs";
 
-const url="https://artisys.dev/";
+const url="https://cliente-exemplo.com.br/";
 function fixture(extra={}) {
   return {id:"a".repeat(32),url,status:"completed",mode:"passive",started:1794161387,ended:1794161640,findings:[],
     modules:[
       {tool:"zap",status:"ok",excerpt:[
         "WARN-NEW: Strict-Transport-Security Header Not Set [10035] x 5",
-        "\thttps://artisys.dev/ (200 OK)",
-        "\thttps://artisys.dev/academy (200 OK)",
+        "\thttps://cliente-exemplo.com.br/ (200 OK)",
+        "\thttps://cliente-exemplo.com.br/academy (200 OK)",
         "WARN-NEW: Content Security Policy (CSP) Header Not Set [10038] x 5",
-        "\thttps://artisys.dev/ (200 OK)",
+        "\thttps://cliente-exemplo.com.br/ (200 OK)",
         "WARN-NEW: Permissions Policy Header Not Set [10063] x 5",
         "WARN-NEW: Modern Web Application [10109] x 4",
         "FAIL-NEW: 0\tWARN-NEW: 14\tPASS: 54",
         "Automation plan failures: NoSuchFileException /zap/wrk/zap/wrk/zap.html"
       ].join("\n")},
-      {tool:"subfinder",status:"ok",excerpt:"pdv.artisys.dev\nwww.artisys.dev"},
+      {tool:"subfinder",status:"ok",excerpt:"pdv.cliente-exemplo.com.br\nwww.cliente-exemplo.com.br"},
       {tool:"httpx",status:"ok",excerpt:"status_code: 200"},
       {tool:"katana",status:"ok",excerpt:""},
       {tool:"testssl",status:"ok",excerpt:'Dados de testssl.json:\\n{"scanResult":[{"protocols":[{"id":"SSLv2","severity":"OK","finding":"not offered"},{"id":"TLS1","severity":"LOW","finding":"offered (deprecated)"},{"id":"TLS1_1","severity":"LOW","finding":"offered (deprecated)"},{"id":"TLS1_2","severity":"OK","finding":"offered"},{"id":"TLS1_3","severity":"OK","finding":"offered"}]}]}'}
@@ -47,7 +47,7 @@ test("não confunde avisos ZAP com falhas críticas confirmadas",()=>{
 test("combina achados estruturados e logs sem multiplicar ocorrências",()=>{
   const old=fixture({findings:[
     {tool:"zap",rule_id:"10035",title:"Strict-Transport-Security Header Not Set",
-     url:"https://artisys.dev/",severity:"medium",occurrences:5},
+     url:"https://cliente-exemplo.com.br/",severity:"medium",occurrences:5},
     {tool:"testssl",rule_id:"TLS1",title:"TLS1",description:"offered (deprecated)",severity:"low",url}
   ]});
   const x=buildFriendlyReport(old);
@@ -57,7 +57,7 @@ test("combina achados estruturados e logs sem multiplicar ocorrências",()=>{
 });
 test("subdomínios descobertos não viram sites auditados",()=>{
   const a=buildFriendlyReport(fixture());
-  assert.deepEqual(a.discoveredSubdomains.sort(),["pdv.artisys.dev","www.artisys.dev"]);
+  assert.deepEqual(a.discoveredSubdomains.sort(),["pdv.cliente-exemplo.com.br","www.cliente-exemplo.com.br"]);
   assert.ok(a.caveats.some(x=>/subdomínios|escopo/i.test(x)));
 });
 test("nunca afirma site seguro quando o scanner falha ou não retorna achados",()=>{

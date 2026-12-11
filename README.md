@@ -40,7 +40,7 @@ Pré-requisitos: Docker Compose e um servidor Linux (pode ser sua própria máqu
 Este é o modo padrão do `.env.example`. O painel continua precisando de uma hospedagem própria para autenticação e armazenamento, mas os scanners são executados em runners temporários do GitHub Actions. O uso gratuito está sujeito a limites da plataforma; **não é uma promessa de execuções ilimitadas**.
 
 - `SCAN_BACKEND=github`
-- `GH_REPO=nutricionistaalmeidavh-spec/fluxopen`
+- `GH_REPO=seu-usuario/fluxopen` (o seu fork)
 - `GH_REF=main`
 - `GH_TOKEN`: token fine-grained restrito a este repositório, com permissão Actions leitura e escrita; fica **somente no .env do servidor**.
 - Configure o **secret de repositório** `SCAN_SIGNING_SECRET` em *GitHub → Settings → Secrets and variables → Actions* com o **mesmo** valor do `.env` (a interface GitHub não deve exibir o valor).

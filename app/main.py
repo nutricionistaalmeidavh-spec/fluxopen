@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("DB_PATH", "/data/fluxopen.db"))
 REPORTS_DIR = Path(os.getenv("REPORTS_DIR", "/data/reports"))
-GH_REPO = os.getenv("GH_REPO", "nutricionistaalmeidavh-spec/fluxopen")
+GH_REPO = os.getenv("GH_REPO", "")
 GH_REF = os.getenv("GH_REF", "main")
 BACKEND = os.getenv("SCAN_BACKEND", "github").lower()
 SECRET = os.getenv("SCAN_SIGNING_SECRET", "")

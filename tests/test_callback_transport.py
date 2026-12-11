@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parent.parent
 
 class CallbackTransportTests(unittest.TestCase):
     def test_signed_callback_uses_explicit_user_agent(self):
-        for name in ("scan.yml", "artisys-once.yml"):
+        for name in ("scan.yml",):
             with self.subTest(workflow=name):
                 code=(ROOT/".github"/"workflows"/name).read_text()
                 self.assertIn("FluxOpen-GitHub-Actions/1.0",code)

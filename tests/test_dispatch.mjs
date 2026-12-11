@@ -4,10 +4,10 @@ import { reconcilePending } from "../cloudflare/dispatch.mjs";
 
 const scan={
   id:"25d3aad623c8b467bf5c329b614ca01f",
-  url:"https://artisys.dev/",
+  url:"https://cliente-exemplo.com.br/",
   tools:'["zap","subfinder","httpx","katana","testssl"]',
   mode:"passive", status:"queued",started:1794155013,
-  target_url:"https://artisys.dev/",valid_until:"2026-11-10"
+  target_url:"https://cliente-exemplo.com.br/",valid_until:"2026-11-10"
 };
 function harness({row=scan,claim=1,token="github-safe",secret="x".repeat(45),runs=[],throwGithub=false}={}){
   const sql=[],calls=[];
