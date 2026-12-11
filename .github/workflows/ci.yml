@@ -52,7 +52,7 @@ jobs:
           docker run --rm fluxopen/misc:ci python /opt/sqlmap/sqlmap.py --version
 
   report_browser_e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
