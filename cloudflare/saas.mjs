@@ -24,6 +24,8 @@ async function body(req){if(Number(req.headers.get("content-length")||0)>65536)f
 }
 function origin(req){if(req.headers.get("origin")!==new URL(req.url).origin)fail(403,"Origem inválida");}
 const db=(env,q,...args)=>env.DB.prepare(q).bind(...args);
+const adminTenantId="00000000-0000-4000-8000-000000000001";
+const adminProjectId="00000000-0000-4000-8000-000000000002";
 async function auth(req,env,write){
  const token=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("fluxopen_saas="))?.slice(14);
  if(!/^[a-f0-9]{64}$/.test(token||""))fail(401,"Faça login");
@@ -158,6 +160,21 @@ export async function handleSaas(req,env,adminAuth){
   }
   if(path==="github/webhook"&&method==="POST")return await githubWebhook(req,env);
   if(path==="github/connect"&&method==="POST")return await connectRepository(req,env,adminAuth);
+  const adminGithub=path.match(/^github\/admin\/(start|finish|select)$/);
+  if(adminGithub&&method==="POST"){
+   origin(req);
+   const session=await adminAuth(req,env,true);
+   if(!session?.csrf)fail(401,"Faça login no painel");
+   if(env.SAAS_GH_CALLBACK_URL!==new URL("/saas",req.url).href)fail(503,"Configure a URL de autorização GitHub deste ambiente");
+   const action=adminGithub[1],data=await body(req);
+   if(action==="start"){
+    await batch(env,[
+     db(env,"INSERT INTO saas_workspaces(id,name,created) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING",adminTenantId,"Blindora",now()),
+     db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?) ON CONFLICT(workspace_id,id) DO NOTHING",adminTenantId,adminProjectId,"GitHub",now())
+    ]);
+   }
+   return json(await ownerGithub(env,{workspace_id:adminTenantId,csrf:"admin:"+session.csrf},data,action,adminProjectId));
+  }
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
   if(path==="login"&&method==="POST")return await login(req,env);
   const user=await auth(req,env,!["GET","HEAD"].includes(method));

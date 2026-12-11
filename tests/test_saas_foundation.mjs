@@ -42,6 +42,31 @@ test("repository metadata and findings remain tenant-scoped",async()=>{
 });
 test("feature disabled by default",async()=>{assert.equal((await req({},"projects")).status,404)});
 
+test("existing administrator starts GitHub OAuth without creating a customer account",async()=>{
+ const env=fixture(),customer=await account(env,"client@example.org");
+ Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:"fixture",SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas"});
+ const adminRequest=(action,data,csrf,requestOrigin="https://flux.example.org")=>{
+  const request=new Request("https://flux.example.org/api/saas/github/admin/"+action,{method:"POST",headers:{"Content-Type":"application/json",Origin:requestOrigin},body:JSON.stringify(data)});
+  return handleSaas(request,env,async(_request,_env,mutating)=>{
+   assert.equal(mutating,true);
+   if(!csrf)throw Object.assign(Error("Faça login"),{status:401});
+   return {csrf};
+  });
+ };
+ assert.equal((await adminRequest("start",{},null)).status,401);
+ assert.equal((await adminRequest("start",{},"legacy-a","https://other.example.org")).status,403);
+ const start=await adminRequest("start",{},"legacy-a");
+ assert.equal(start.status,200);
+ const state=new URL((await start.json()).url).searchParams.get("state");
+ assert.equal((await adminRequest("finish",{state,code:"test"},"legacy-b")).status,403);
+ assert.equal((await req(env,"github/finish","POST",{state,code:"test"},customer)).status,403);
+ const project=env.sql.prepare("SELECT id FROM saas_projects").get();
+ assert.equal((await req(env,"projects/"+project.id+"/github","GET",undefined,customer)).status,404);
+ assert.equal((await adminRequest("start",{},"legacy-a")).status,200);
+ assert.equal(env.sql.prepare("SELECT count(*) AS total FROM saas_projects").get().total,1);
+ assert.equal(env.sql.prepare("SELECT count(*) AS total FROM saas_users").get().total,1);
+});
+
 test("GitHub OAuth binds one authorized repository to the initiating session and project",async t=>{
  const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});

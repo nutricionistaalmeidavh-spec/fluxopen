@@ -61,6 +61,43 @@ function listGithubChoices(repositories,state,projectId){
   githubChoices.append(item);
  }
 }
+async function finishAdminGithub(state){
+ sessionStorage.removeItem("blindora-admin-github-state");
+ show("login",false);
+ const section=document.createElement("section");
+ const heading=document.createElement("h2");
+ heading.textContent="Conectar GitHub";
+ section.append(heading,githubControls,githubChoices);
+ document.querySelector("main").append(section);
+ const back=document.createElement("a");
+ back.href="/";back.textContent="Voltar ao painel";
+ githubControls.append(back);
+ const code=oauthQuery.get("code");
+ if(!code)throw Error("A autorização no GitHub não foi concluída.");
+ const sessionResponse=await fetch("/api/session",{cache:"no-store"});
+ const session=await sessionResponse.json();
+ if(!session.authenticated)throw Error("Entre novamente no painel e clique em Conectar GitHub.");
+ const result=await api("github/admin/finish","POST",{state,code},session.csrf);
+ if(!result.repositories.length){
+  msg("Instale a Blindora nos repositórios desejados e tente de novo pelo painel.");
+  if(result.installUrl){
+   const install=document.createElement("a");
+   install.href=result.installUrl;install.textContent="Instalar Blindora no GitHub";
+   githubControls.prepend(install,document.createElement("br"));
+  }
+  return;
+ }
+ for(const repository of result.repositories){
+  const item=document.createElement("li");
+  item.textContent=repository.name;
+  item.append(button("Conectar",async()=>{
+   const linked=await api("github/admin/select","POST",{state,choice:repository.id},session.csrf);
+   sessionStorage.setItem("blindora-github-connected",linked.fullName);
+   location.replace("/");
+  }));
+  githubChoices.append(item);
+ }
+}
 async function refresh(){
  const p=pid;if(!p)return;const [assets,findings,github,reports]=await Promise.all([api("projects/"+p+"/assets"),api("projects/"+p+"/findings"),api("projects/"+p+"/github"),api("projects/"+p+"/reports")]);if(p!==pid)return;
  list("connections",github.connections,(li,g)=>{li.textContent=g.full_name+" · "+g.default_branch});
@@ -82,5 +119,5 @@ $("runnerRevoke").onclick=run(async()=>{await api("projects/"+pid+"/runner","DEL
 $("memberForm").onsubmit=run(async()=>{await api("members","POST",{email:$("memberEmail").value,password:$("memberPassword").value,role:$("memberRole").value});$("memberPassword").value="";await loadMembers()});
 $("authForm").onsubmit=run(async e=>{const result=await api("projects/"+pid+"/authorization","POST",{assetId:$("authAsset").value,action:e.submitter.value,reference:$("authReference").value});$("challengeText").textContent=result.verified?"Controle DNS verificado.":result.name+" TXT "+result.value});
 $("connectForm").onsubmit=run(async()=>{const result=await api("github/connect","POST",{workspaceId:$("workspaceId").value,projectId:$("connectProjectId").value,installationId:Number($("installationId").value),repositoryId:Number($("repositoryId").value)},adminCsrf);msg("Repositório vinculado: "+result.fullName)});
-(async()=>{try{await enter();await finishGithub()}catch(err){if(oauthQuery.has("state"))msg(err.message)}try{const r=await fetch("/api/session");const d=await r.json();if(d.authenticated){adminCsrf=d.csrf;show("provision",true)}}catch{}})();
+(async()=>{const state=oauthQuery.get("state");if(state&&state===sessionStorage.getItem("blindora-admin-github-state")){try{await finishAdminGithub(state)}catch(err){msg(err.message)}return}try{await enter();await finishGithub()}catch(err){if(state)msg(err.message)}try{const r=await fetch("/api/session");const d=await r.json();if(d.authenticated){adminCsrf=d.csrf;show("provision",true)}}catch{}})();
 </script></html>`;
