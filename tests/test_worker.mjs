@@ -31,7 +31,7 @@ test("Worker serves existing dashboard at root", async()=>{
   const {default:worker}=await import("../cloudflare/worker.mjs");
   const response=await worker.fetch(new Request("https://fluxopen-security.example.org/"),{});
   assert.equal(response.status,200);
-  assert.match(await response.text(),/FluxOpen/);
+  assert.match(await response.text(),/<title>Blindora · Security Operations<\/title>/);
   assert.equal(response.headers.get("x-frame-options"),"DENY");
 });
 
