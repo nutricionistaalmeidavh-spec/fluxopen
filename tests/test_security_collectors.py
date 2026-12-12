@@ -1,5 +1,5 @@
 import unittest
-from ops.security_collector import convert
+from ops.security_collector import convert, observed_at
 from ops.private_dast import validate
 
 class SecurityCollectorTests(unittest.TestCase):
@@ -8,6 +8,12 @@ class SecurityCollectorTests(unittest.TestCase):
         self.assertEqual(item["summary"],"Suricata assinatura 42")
         self.assertEqual(item["severity"],"high")
         self.assertNotIn("192.0.2.1",str(item))
+        self.assertEqual(item["observed"],1700000000)
+
+    def test_original_event_timestamp(self):
+        self.assertEqual(observed_at({"timestamp":"2023-11-14T22:13:20Z"}),1700000000)
+        self.assertEqual(observed_at({"unixTime":"1700000000"}),1700000000)
+        item=convert("suricata",{"timestamp":"2023-11-14T22:13:20+00:00","event_type":"alert","alert":{"signature_id":42,"severity":1}})
         self.assertEqual(item["observed"],1700000000)
 
     def test_wazuh_and_defender(self):
