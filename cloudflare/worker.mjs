@@ -1,3 +1,4 @@
+import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
 import {handleSaas} from "./saas.mjs";
 import { PANEL_HTML } from "./panel.mjs";
@@ -287,6 +288,7 @@ async function callback(req,env) {
 export default {
   async scheduled(event,env,ctx){
     ctx.waitUntil(reconcilePending(env,{github:gh,signManifest:encodeManifest}));
+    if(env.SAAS_ENABLED==="1")ctx.waitUntil(deliverDigests(env));
   },
   async fetch(req,env) {
     const url=new URL(req.url),path=url.pathname,method=req.method;

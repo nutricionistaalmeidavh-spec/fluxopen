@@ -1,3 +1,4 @@
+import {deliverDigests} from "../cloudflare/saas-mail.mjs";
 // Node 24+ / SQLite self-hosted runtime for the Cloudflare-compatible workspace.
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
@@ -32,7 +33,7 @@ export function start(){
  if(origin.pathname!=="/"||origin.search||origin.hash||origin.username||origin.password||!(origin.protocol==="https:"||(origin.protocol==="http:"&&origin.hostname==="localhost")))throw Error("PUBLIC_ORIGIN exige HTTPS ou localhost");
  if((process.env.ADMIN_PASSWORD||"").length<12)throw Error("Configure ADMIN_PASSWORD");
  const DB=sqliteBinding(resolve(process.env.FLUXOPEN_DB||"fluxopen-workspace.sqlite"));
- const env={...process.env,DB,SAAS_ENABLED:"1",SAAS_RESOLVE_TXT:async name=>{
+ const env={...process.env,DB,SAAS_ENABLED:"1",SAAS_LOCAL_RUNTIME:"1",SAAS_RESOLVE_TXT:async name=>{
   try{return (await resolveTxt(name)).map(parts=>parts.join(""))}catch{return []}
  }};
  const server=createServer(async(req,res)=>{
@@ -49,6 +50,7 @@ export function start(){
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
   }catch{if(!res.headersSent)res.writeHead(500);res.end("Erro interno");}
  });
+ const timer=setInterval(()=>deliverDigests(env).catch(()=>console.error("Falha na rotina de e-mail")),600000);timer.unref();server.on("close",()=>clearInterval(timer));
  server.listen(port,"127.0.0.1",()=>console.log("FluxOpen Workspace:",origin.origin+"/saas"));
  return server;
 }

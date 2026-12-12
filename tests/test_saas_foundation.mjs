@@ -221,3 +221,106 @@ test("report comparison is tenant scoped and absence does not imply resolution",
  const findings=await (await req(env,base+"/findings","GET",undefined,a)).json();
  assert.equal(findings[0].status,"open");
 });
+
+test("security operations correlates duplicate signals, isolates tenants and allows incident acknowledgement",async()=>{
+ const env=fixture(),a=await account(env,"ops-a@example.org"),b=await account(env,"ops-b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"SOC"},a)).json(),base="projects/"+p.id;
+ const agent=await (await req(env,base+"/security","POST",{name:"Sensor",source:"suricata"},a)).json();
+ const event={id:"event-1",source:"suricata",kind:"alert",severity:"high",observed:Math.floor(Date.now()/1000),summary:"Signature 42"};
+ const send=(e)=>handleSaas(new Request("https://flux.example.org/api/saas/security/events",{method:"POST",headers:{authorization:"Bearer "+agent.token,"content-type":"application/json"},body:JSON.stringify({events:[e]})}),env,async()=>{});
+ assert.equal((await send(event)).status,200);assert.equal((await send(event)).status,200);
+ assert.equal((await send({...event,id:"event-2"})).status,200);
+ assert.equal((await req(env,base+"/incidents","GET",undefined,b)).status,404);
+ const data=await (await req(env,base+"/incidents","GET",undefined,a)).json();
+ assert.equal(data.incidents.length,1);assert.equal(data.incidents[0].occurrences,2);
+ const inc=data.incidents[0];assert.equal(data.unread,1);assert.ok(inc.recommendation);
+ assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,action:"read"},a)).status,200);
+ assert.equal((await (await req(env,base+"/incidents","GET",undefined,a)).json()).unread,0);
+ assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,status:"reviewing"},a)).status,200);
+ assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,status:"closed"},a)).status,200);
+ await send({...event,id:"event-3"});
+ const again=await (await req(env,base+"/incidents","GET",undefined,a)).json();
+ assert.equal(again.unread,1);assert.equal(again.incidents[0].status,"open");assert.equal(again.incidents[0].occurrences,3);
+ const dash=await (await req(env,"overview","GET",undefined,a)).json();
+ assert.equal(dash.projects,1);assert.equal(dash.openIncidents,1);
+});
+test("owner recovery token is single use and revokes sessions",async()=>{
+ const env=fixture(),a=await account(env,"recover@example.org");
+ const reset=await req(env,"admin/recovery","POST",{email:"recover@example.org"});
+ assert.equal(reset.status,201);const {token}=await reset.json();
+ const data={token,password:"new-password-very-long-123"};
+ assert.equal((await req(env,"recovery","POST",data)).status,200);
+ assert.equal((await req(env,"recovery","POST",data)).status,422);
+ assert.equal((await req(env,"session","GET",undefined,a)).status,401);
+ assert.equal((await req(env,"login","POST",{email:"recover@example.org",password:data.password})).status,200);
+});
+test("commercial plan is descriptive and defaults to free core",async()=>{
+ const env=fixture(),a=await account(env,"plan@example.org");
+ const plan=await (await req(env,"plan","GET",undefined,a)).json();
+ assert.equal(plan.plan,"core");assert.equal(plan.billingRequired,false);
+ assert.equal((await req(env,"plan","POST",{plan:"pro"},a)).status,404);
+ assert.equal((await req(env,"admin/plan","POST",{workspaceId:(await (await req(env,"session","GET",undefined,a)).json()).workspaceId,plan:"pro"})).status,200);
+ assert.equal((await (await req(env,"plan","GET",undefined,a)).json()).plan,"pro");
+});
+
+test("workspace session alone cannot access administrator recovery or customer metadata",async()=>{
+ const env=fixture(),a=await account(env,"restricted@example.org");
+ const deny=async()=>{throw Object.assign(new Error("Faça login administrativo"),{status:401})};
+ const headers={"content-type":"application/json","origin":"https://flux.example.org",cookie:a.cookie,"x-csrf-token":a.csrf};
+ for(const [path,method,data] of [["admin/organizations","GET"],["admin/recovery","POST",{email:"restricted@example.org"}],["admin/plan","POST",{plan:"pro"}]]){
+  const response=await handleSaas(new Request("https://flux.example.org/api/saas/"+path,{method,headers,body:data?JSON.stringify(data):undefined}),env,deny);
+  assert.equal(response.status,401);
+ }
+});
+
+test("email verification, opt-in and private self-service recovery",async()=>{
+ const env=fixture(),a=await account(env,"mail@example.org"),sent=[];
+ env.SAAS_MAIL_SEND=async message=>{sent.push(message)};
+ assert.equal((await req(env,"recovery/request","POST",{email:"mail@example.org"})).status,200);
+ assert.equal(sent.length,0);
+ assert.equal((await req(env,"email/verify/request","POST",{},a)).status,200);
+ assert.equal(sent.length,1);assert.equal(sent[0].to,"mail@example.org");
+ assert.equal((await req(env,"email/verify/confirm","POST",{token:sent[0].token},a)).status,200);
+ assert.equal((await req(env,"email/preferences","POST",{alerts:true},a)).status,200);
+ assert.equal((await req(env,"recovery/request","POST",{email:"unknown@example.org"})).status,200);
+ assert.equal((await req(env,"recovery/request","POST",{email:"mail@example.org"})).status,200);
+ assert.equal(sent.length,2);
+ assert.equal((await req(env,"recovery","POST",{token:sent[1].token,password:"another-long-password-123"})).status,200);
+ assert.equal((await req(env,"session","GET",undefined,a)).status,401);
+});
+test("optional billing is administrator controlled and isolated",async()=>{
+ const env=fixture(),a=await account(env,"billing-a@example.org"),b=await account(env,"billing-b@example.org");
+ const w=(await (await req(env,"session","GET",undefined,a)).json()).workspaceId;
+ assert.equal((await req(env,"admin/billing","POST",{workspaceId:w,amountCents:1000,due:"2027-01-01",description:"Suporte opcional"})).status,201);
+ const own=await (await req(env,"billing","GET",undefined,a)).json();
+ assert.equal(own.length,1);assert.equal(own[0].amount_cents,1000);
+ assert.equal((await (await req(env,"billing","GET",undefined,b)).json()).length,0);
+ assert.equal((await req(env,"billing","POST",{id:own[0].id,status:"paid"},a)).status,404);
+ assert.equal((await req(env,"admin/billing","PATCH",{workspaceId:w,id:own[0].id,status:"paid"})).status,200);
+ assert.equal((await (await req(env,"billing","GET",undefined,a)).json())[0].status,"paid");
+});
+
+test("digest is opt-in, scoped and sends only counts once daily",async()=>{
+ const {deliverDigests}=await import("../cloudflare/saas-mail.mjs");
+ const env=fixture(),a=await account(env,"digest-a@example.org"),b=await account(env,"digest-b@example.org"),sent=[];
+ env.SAAS_MAIL_SEND=async message=>sent.push(message);
+ for(const user of [a,b]){
+  await req(env,"email/verify/request","POST",{},user);
+  assert.equal((await req(env,"email/verify/confirm","POST",{token:sent.at(-1).token},user)).status,200);
+  await req(env,"email/preferences","POST",{alerts:true},user);
+ }
+ const p=await (await req(env,"projects","POST",{name:"SOC"},a)).json();
+ const agent=await (await req(env,"projects/"+p.id+"/security","POST",{name:"Sensor",source:"suricata"},a)).json();
+ const send=async events=>handleSaas(new Request("https://flux.example.org/api/saas/security/events",{method:"POST",headers:{authorization:"Bearer "+agent.token,"content-type":"application/json"},body:JSON.stringify({events})}),env,async()=>{});
+ const stamp=Math.floor(Date.now()/1000);
+ for(let i=0;i<25;i++){
+  const events=Array.from({length:20},(_,j)=>({id:"load-"+(i*20+j),source:"suricata",kind:"alert",severity:"high",observed:stamp,summary:"Private test signal "+(j%5)}));
+  assert.equal((await send(events)).status,200);
+  assert.equal((await send(events)).status,200);
+ }
+ const view=await (await req(env,"projects/"+p.id+"/incidents","GET",undefined,a)).json();
+ assert.equal(view.incidents.length,5);assert.equal(view.incidents.reduce((n,i)=>n+i.occurrences,0),500);
+ assert.equal((await deliverDigests(env)).sent,1);assert.equal((await deliverDigests(env)).sent,0);
+ assert.deepEqual(sent.filter(x=>x.type==="digest"),[{type:"digest",to:"digest-a@example.org",count:5}]);
+ const other=await (await req(env,"overview","GET",undefined,b)).json();assert.equal(other.openIncidents,0);
+});
