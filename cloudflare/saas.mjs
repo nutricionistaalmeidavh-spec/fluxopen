@@ -1,4 +1,5 @@
-import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations} from "./saas-operations.mjs";
+import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryRequest} from "./saas-mail.mjs";
+import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
@@ -33,7 +34,7 @@ async function auth(req,env,write){
  if(!/^[a-f0-9]{64}$/.test(token||""))fail(401,"Faça login");
  const row=await db(env,"SELECT u.id,u.workspace_id,u.role,s.csrf FROM saas_sessions s JOIN saas_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?",await digest(token),now()).first();
  if(!row)fail(401,"Sessão inválida");
- if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer"&&!new URL(req.url).pathname.endsWith("/logout"))fail(403,"Somente leitura");}
+ if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer"&&!["/api/saas/logout","/api/saas/email/verify/request","/api/saas/email/verify/confirm","/api/saas/email/preferences"].includes(new URL(req.url).pathname))fail(403,"Somente leitura");}
  return row;
 }
 async function project(env,user,pid){
@@ -178,6 +179,14 @@ export async function handleSaas(req,env,adminAuth){
    }
    return json(await ownerGithub(env,{workspace_id:adminTenantId,csrf:"admin:"+session.csrf},data,action,adminProjectId));
   }
+  if(path==="admin/billing"&&["GET","POST","PATCH"].includes(method)){
+   await adminAuth(req,env,method!=="GET");
+   if(method==="GET"){const w=new URL(req.url).searchParams.get("workspaceId");if(!/^[a-f0-9-]{36}$/.test(w||""))fail(422,"Organização inválida");return json(await billingView(env,w))}
+   origin(req);return json(await billingWrite(env,await body(req),method),method==="POST"?201:200);
+  }
+  if(path==="recovery/request"&&method==="POST"){
+   origin(req);const b=await body(req);return json(await recoveryRequest(env,req,emailOf(b.email)));
+  }
   if(path==="admin/organizations"&&method==="GET"){
    await adminAuth(req,env,false);return json(await listOrganizations(env));
   }
@@ -216,6 +225,11 @@ export async function handleSaas(req,env,adminAuth){
    }
    return json(await ownerGithub(env,user,data,action,data.projectId));
   }
+  if(path==="email/preferences"&&method==="GET")return json(await emailSettings(env,user));
+  if(path==="email/preferences"&&method==="POST")return json(await emailPreferences(env,user,await body(req)));
+  if(path==="email/verify/request"&&method==="POST")return json(await verifyRequest(env,user));
+  if(path==="email/verify/confirm"&&method==="POST")return json(await verifyConfirm(env,user,await body(req)));
+  if(path==="billing"&&method==="GET")return json(await billingView(env,user.workspace_id));
   if(path==="overview"&&method==="GET")return json(await overview(env,user));
   if(path==="plan"&&method==="GET")return json(await planView(env,user.workspace_id));
   if(path==="session"&&method==="GET")return json({csrf:user.csrf,role:user.role,workspaceId:user.workspace_id});
