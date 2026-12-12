@@ -37,7 +37,7 @@ jobs:
         run: |
           node --test tests/test_panel_compile.mjs
       - name: SaaS tenant isolation
-        run: node --test tests/test_saas_foundation.mjs
+        run: node --test tests/test_saas_foundation.mjs tests/test_saas_security.mjs
       - name: Compilação de Python
         run: python3 -m compileall -q security.py app scanner
   scanner_smoke:

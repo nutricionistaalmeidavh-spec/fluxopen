@@ -186,3 +186,38 @@ test("viewer cannot mutate and can end session",async()=>{
  assert.equal((await req(env,"projects","POST",{name:"Not allowed"},v)).status,403);
  assert.equal((await req(env,"logout","POST",{},v)).status,200);
 });
+
+test("security agent enrollment, source scope, deduplication, tenant isolation and revocation",async()=>{
+ const env=fixture(),a=await account(env,"security-a@example.org"),b=await account(env,"security-b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"Security"},a)).json();
+ const path="projects/"+p.id+"/security";
+ assert.equal((await req(env,path,"GET",undefined,b)).status,404);
+ const enroll=await req(env,path,"POST",{name:"Sensor",source:"suricata"},a);
+ assert.equal(enroll.status,201);const agent=await enroll.json();
+ const event={id:"event-1",source:"suricata",kind:"alert",severity:"high",observed:Math.floor(Date.now()/1000),summary:"Signature 42"};
+ const send=(e)=>handleSaas(new Request("https://flux.example.org/api/saas/security/events",{method:"POST",headers:{authorization:"Bearer "+agent.token,"content-type":"application/json"},body:JSON.stringify({events:[e]})}),env,async()=>{});
+ assert.equal((await send({...event,source:"wazuh"})).status,422);
+ assert.equal((await send(event)).status,200);
+ assert.equal((await send(event)).status,200);
+ const view=await (await req(env,path,"GET",undefined,a)).json();
+ assert.equal(view.events.length,1);assert.equal(view.agents.length,1);assert.equal(view.agents[0].token_hash,undefined);
+ assert.equal((await req(env,path,"DELETE",{id:agent.id},a)).status,200);
+ assert.equal((await send(event)).status,401);
+});
+
+test("report comparison is tenant scoped and absence does not imply resolution",async()=>{
+ const env=fixture(),a=await account(env,"compare-a@example.org"),b=await account(env,"compare-b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"Compare"},a)).json(),base="projects/"+p.id;
+ const asset=await (await req(env,base+"/assets","POST",{kind:"repository",environment:"development",locator:"example/repo"},a)).json();
+ const report=async()=> (await (await req(env,base+"/reports","POST",{assetId:asset.id,modules:[{tool:"gitleaks",status:"completed"}]},a)).json()).id;
+ const before=await report(),after=await report();
+ const item={tool:"gitleaks",ruleId:"secret-rule",location:"src/example.txt",severity:"high",title:"Example finding"};
+ assert.equal((await req(env,base+"/findings","POST",{reportId:before,findings:[item]},a)).status,200);
+ const path=base+"/reports/compare?before="+before+"&after="+after;
+ assert.equal((await req(env,path,"GET",undefined,b)).status,404);
+ const result=await (await req(env,path,"GET",undefined,a)).json();
+ assert.equal(result.notObservedCount,1);assert.equal(result.newCount,0);
+ assert.match(result.note,/não confirma/);
+ const findings=await (await req(env,base+"/findings","GET",undefined,a)).json();
+ assert.equal(findings[0].status,"open");
+});
