@@ -299,3 +299,28 @@ test("optional billing is administrator controlled and isolated",async()=>{
  assert.equal((await req(env,"admin/billing","PATCH",{workspaceId:w,id:own[0].id,status:"paid"})).status,200);
  assert.equal((await (await req(env,"billing","GET",undefined,a)).json())[0].status,"paid");
 });
+
+test("digest is opt-in, scoped and sends only counts once daily",async()=>{
+ const {deliverDigests}=await import("../cloudflare/saas-mail.mjs");
+ const env=fixture(),a=await account(env,"digest-a@example.org"),b=await account(env,"digest-b@example.org"),sent=[];
+ env.SAAS_MAIL_SEND=async message=>sent.push(message);
+ for(const user of [a,b]){
+  await req(env,"email/verify/request","POST",{},user);
+  assert.equal((await req(env,"email/verify/confirm","POST",{token:sent.at(-1).token},user)).status,200);
+  await req(env,"email/preferences","POST",{alerts:true},user);
+ }
+ const p=await (await req(env,"projects","POST",{name:"SOC"},a)).json();
+ const agent=await (await req(env,"projects/"+p.id+"/security","POST",{name:"Sensor",source:"suricata"},a)).json();
+ const send=async events=>handleSaas(new Request("https://flux.example.org/api/saas/security/events",{method:"POST",headers:{authorization:"Bearer "+agent.token,"content-type":"application/json"},body:JSON.stringify({events})}),env,async()=>{});
+ const stamp=Math.floor(Date.now()/1000);
+ for(let i=0;i<25;i++){
+  const events=Array.from({length:20},(_,j)=>({id:"load-"+(i*20+j),source:"suricata",kind:"alert",severity:"high",observed:stamp,summary:"Private test signal "+(j%5)}));
+  assert.equal((await send(events)).status,200);
+  assert.equal((await send(events)).status,200);
+ }
+ const view=await (await req(env,"projects/"+p.id+"/incidents","GET",undefined,a)).json();
+ assert.equal(view.incidents.length,5);assert.equal(view.incidents.reduce((n,i)=>n+i.occurrences,0),500);
+ assert.equal((await deliverDigests(env)).sent,1);assert.equal((await deliverDigests(env)).sent,0);
+ assert.deepEqual(sent.filter(x=>x.type==="digest"),[{type:"digest",to:"digest-a@example.org",count:5}]);
+ const other=await (await req(env,"overview","GET",undefined,b)).json();assert.equal(other.openIncidents,0);
+});
