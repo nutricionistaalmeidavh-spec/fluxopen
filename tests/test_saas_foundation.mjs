@@ -233,12 +233,14 @@ test("security operations correlates duplicate signals, isolates tenants and all
  assert.equal((await req(env,base+"/incidents","GET",undefined,b)).status,404);
  const data=await (await req(env,base+"/incidents","GET",undefined,a)).json();
  assert.equal(data.incidents.length,1);assert.equal(data.incidents[0].occurrences,2);
- const inc=data.incidents[0];
+ const inc=data.incidents[0];assert.equal(data.unread,1);assert.ok(inc.recommendation);
+ assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,action:"read"},a)).status,200);
+ assert.equal((await (await req(env,base+"/incidents","GET",undefined,a)).json()).unread,0);
  assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,status:"reviewing"},a)).status,200);
  assert.equal((await req(env,base+"/incidents","PATCH",{id:inc.id,status:"closed"},a)).status,200);
  await send({...event,id:"event-3"});
  const again=await (await req(env,base+"/incidents","GET",undefined,a)).json();
- assert.equal(again.incidents[0].status,"open");assert.equal(again.incidents[0].occurrences,3);
+ assert.equal(again.unread,1);assert.equal(again.incidents[0].status,"open");assert.equal(again.incidents[0].occurrences,3);
  const dash=await (await req(env,"overview","GET",undefined,a)).json();
  assert.equal(dash.projects,1);assert.equal(dash.openIncidents,1);
 });
@@ -259,4 +261,14 @@ test("commercial plan is descriptive and defaults to free core",async()=>{
  assert.equal((await req(env,"plan","POST",{plan:"pro"},a)).status,404);
  assert.equal((await req(env,"admin/plan","POST",{workspaceId:(await (await req(env,"session","GET",undefined,a)).json()).workspaceId,plan:"pro"})).status,200);
  assert.equal((await (await req(env,"plan","GET",undefined,a)).json()).plan,"pro");
+});
+
+test("workspace session alone cannot access administrator recovery or customer metadata",async()=>{
+ const env=fixture(),a=await account(env,"restricted@example.org");
+ const deny=async()=>{throw Object.assign(new Error("Faça login administrativo"),{status:401})};
+ const headers={"content-type":"application/json","origin":"https://flux.example.org",cookie:a.cookie,"x-csrf-token":a.csrf};
+ for(const [path,method,data] of [["admin/organizations","GET"],["admin/recovery","POST",{email:"restricted@example.org"}],["admin/plan","POST",{plan:"pro"}]]){
+  const response=await handleSaas(new Request("https://flux.example.org/api/saas/"+path,{method,headers,body:data?JSON.stringify(data):undefined}),env,deny);
+  assert.equal(response.status,401);
+ }
 });
