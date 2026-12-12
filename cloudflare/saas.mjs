@@ -1,3 +1,4 @@
+import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
@@ -177,6 +178,25 @@ export async function handleSaas(req,env,adminAuth){
    }
    return json(await ownerGithub(env,{workspace_id:adminTenantId,csrf:"admin:"+session.csrf},data,action,adminProjectId));
   }
+  if(path==="admin/plan"&&method==="POST"){
+   await adminAuth(req,env,true);origin(req);return json(await setPlan(env,await body(req)));
+  }
+  if(path==="admin/recovery"&&method==="POST"){
+   await adminAuth(req,env,true);origin(req);
+   const b=await body(req),email=emailOf(b.email);
+   const u=await db(env,"SELECT id FROM saas_users WHERE email=?",email).first();if(!u)fail(404,"Conta não encontrada");
+   const token=random(),expires=now()+1800;
+   await db(env,"INSERT INTO saas_recovery_tokens(user_id,token_hash,expires) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires",u.id,await digest(token),expires).run();
+   return json({token,expires},201);
+  }
+  if(path==="recovery"&&method==="POST"){
+   origin(req);const b=await body(req),password=bounded(b.password,128);
+   if(password.length<16||!(/^[a-f0-9]{64}$/).test(b.token||""))fail(422,"Código inválido ou expirado");
+   const salt=random(),hash=await passwordHash(password,salt),tokenHash=await digest(b.token);
+   const result=await db(env,"UPDATE saas_users SET salt=?,password_hash=? WHERE id=(SELECT user_id FROM saas_recovery_tokens WHERE token_hash=? AND expires>?)",salt,hash,tokenHash,now()).run();
+   if(Number(result.meta?.changes)!==1)fail(422,"Código inválido ou expirado");
+   return json({ok:true});
+  }
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
   if(path==="login"&&method==="POST")return await login(req,env);
   const user=await auth(req,env,!["GET","HEAD"].includes(method));
@@ -191,6 +211,8 @@ export async function handleSaas(req,env,adminAuth){
    }
    return json(await ownerGithub(env,user,data,action,data.projectId));
   }
+  if(path==="overview"&&method==="GET")return json(await overview(env,user));
+  if(path==="plan"&&method==="GET")return json(await planView(env,user.workspace_id));
   if(path==="session"&&method==="GET")return json({csrf:user.csrf,role:user.role,workspaceId:user.workspace_id});
   if(path==="logout"&&method==="POST"){
    const token=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("fluxopen_saas=")).slice(14);
@@ -211,6 +233,13 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="GET")return json((await db(env,"SELECT id,name,created FROM saas_projects WHERE workspace_id=? ORDER BY created DESC LIMIT 500",user.workspace_id).all()).results);
    if(method==="POST"){const b=await body(req),name=bounded(b.name,120),pid=id();
     await db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?)",user.workspace_id,pid,name,now()).run();return json({id:pid,name},201);}
+  }
+  const incident=path.match(/^projects\/([a-f0-9-]{36})\/incidents(?:\/([a-f0-9]{32}))?$/);
+  if(incident){
+   const [,pid,iid]=incident;await project(env,user,pid);
+   if(method==="GET")return json(iid?await incidentHistory(env,user,pid,iid):await incidentsView(env,user,pid));
+   if(method==="PATCH"&&!iid)return json(await changeIncident(env,user,pid,await body(req)));
+   fail(404,"Rota não encontrada");
   }
   const comparison=path.match(/^projects\/([a-f0-9-]{36})\/reports\/compare$/);
   if(comparison&&method==="GET"){
