@@ -192,7 +192,9 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="recovery"&&method==="POST"){
    origin(req);const b=await body(req),password=bounded(b.password,128);
    if(password.length<16||!(/^[a-f0-9]{64}$/).test(b.token||""))fail(422,"Código inválido ou expirado");
-   const salt=random(),hash=await passwordHash(password,salt),tokenHash=await digest(b.token);
+   const tokenHash=await digest(b.token);
+   if(!await db(env,"SELECT user_id FROM saas_recovery_tokens WHERE token_hash=? AND expires>?",tokenHash,now()).first())fail(422,"Código inválido ou expirado");
+   const salt=random(),hash=await passwordHash(password,salt);
    const result=await db(env,"UPDATE saas_users SET salt=?,password_hash=? WHERE id=(SELECT user_id FROM saas_recovery_tokens WHERE token_hash=? AND expires>?)",salt,hash,tokenHash,now()).run();
    if(Number(result.meta?.changes)!==1)fail(422,"Código inválido ou expirado");
    return json({ok:true});
