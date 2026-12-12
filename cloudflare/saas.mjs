@@ -212,6 +212,22 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="POST"){const b=await body(req),name=bounded(b.name,120),pid=id();
     await db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?)",user.workspace_id,pid,name,now()).run();return json({id:pid,name},201);}
   }
+  const comparison=path.match(/^projects\/([a-f0-9-]{36})\/reports\/compare$/);
+  if(comparison&&method==="GET"){
+   const pid=comparison[1],url=new URL(req.url);await project(env,user,pid);
+   const scope=[user.workspace_id,pid],before=url.searchParams.get("before"),after=url.searchParams.get("after");
+   if(!/^[a-f0-9-]{36}$/.test(before||"")||!/^[a-f0-9-]{36}$/.test(after||"")||before===after)fail(422,"Selecione duas execuções distintas");
+   const lookup=async rid=>db(env,"SELECT id,asset_id,modules,created FROM saas_reports WHERE workspace_id=? AND project_id=? AND id=?",...scope,rid).first();
+   const a=await lookup(before),b=await lookup(after);
+   if(!a||!b)fail(404,"Relatório não encontrado");
+   if(!a.asset_id||a.asset_id!==b.asset_id||a.created>b.created)fail(422,"Compare execuções do mesmo ativo em ordem cronológica");
+   const read=async rid=>(await db(env,"SELECT f.id,f.tool,f.rule_id,f.location FROM saas_observations o JOIN saas_findings f ON f.workspace_id=o.workspace_id AND f.project_id=o.project_id AND f.id=o.finding_id WHERE o.workspace_id=? AND o.project_id=? AND o.report_id=? ORDER BY f.id LIMIT 20001",...scope,rid).all()).results;
+   const old=await read(before),current=await read(after);
+   const oldIds=new Set(old.map(x=>x.id)),currentIds=new Set(current.map(x=>x.id));
+   const coverage=JSON.parse(b.modules).filter(m=>["completed","ok"].includes(m.status)).map(m=>m.tool);
+   const newFindings=current.filter(x=>!oldIds.has(x.id)),persisting=current.filter(x=>oldIds.has(x.id)),notObserved=old.filter(x=>!currentIds.has(x.id));
+   return json({newCount:newFindings.length,persistingCount:persisting.length,notObservedCount:notObserved.length,notComparableCount:notObserved.filter(x=>!coverage.includes(x.tool)).length,newFindings:newFindings.slice(0,100),persisting:persisting.slice(0,100),notObserved:notObserved.slice(0,100),note:"Ausência não confirma correção; relatórios podem ter importação incompleta."});
+  }
   const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github|authorization|reports|runner|security)(?:\/([a-f0-9]{64}))?)?$/);
   if(!match)fail(404,"Rota não encontrada");
   const [,pid,section,fid]=match,p=await project(env,user,pid);
