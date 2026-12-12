@@ -1,3 +1,4 @@
+import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
 const enc=new TextEncoder();
@@ -148,6 +149,7 @@ export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
+  if(path==="security/events"&&method==="POST")return json(await agentEvents(req,env,body));
   if(path==="runner/report"&&method==="POST"){
    const user=await runnerUser(req,env),b=await body(req);
    if(!Array.isArray(b.modules)||b.modules.some(m=>!["opengrep","gitleaks","osv-scanner","trivy"].includes(m?.tool)))fail(422,"Runner restrito a análise de código");
@@ -210,10 +212,15 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="POST"){const b=await body(req),name=bounded(b.name,120),pid=id();
     await db(env,"INSERT INTO saas_projects(workspace_id,id,name,created) VALUES (?,?,?,?)",user.workspace_id,pid,name,now()).run();return json({id:pid,name},201);}
   }
-  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github|authorization|reports|runner)(?:\/([a-f0-9]{64}))?)?$/);
+  const match=path.match(/^projects\/([a-f0-9-]{36})(?:\/(assets|findings|github|authorization|reports|runner|security)(?:\/([a-f0-9]{64}))?)?$/);
   if(!match)fail(404,"Rota não encontrada");
   const [,pid,section,fid]=match,p=await project(env,user,pid);
   if(!section&&method==="GET")return json(p);
+  if(section==="security"&&!fid){
+   if(method==="GET")return json(await securityView(env,user,pid));
+   if(method==="POST")return json(await enrollAgent(env,user,pid,await body(req)),201);
+   if(method==="DELETE")return json(await revokeAgent(env,user,pid,await body(req)));
+  }
   if(section==="runner"&&!fid&&["POST","DELETE"].includes(method)){
    if(user.role!=="owner")fail(403,"Apenas responsável");
    if(method==="DELETE"){await db(env,"DELETE FROM saas_runner_tokens WHERE workspace_id=? AND project_id=?",user.workspace_id,pid).run();return json({ok:true});}
