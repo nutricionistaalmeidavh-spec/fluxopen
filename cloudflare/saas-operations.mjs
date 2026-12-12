@@ -70,3 +70,12 @@ export async function setPlan(env,b){
  await q(env,"INSERT INTO saas_commercial_plans(workspace_id,plan,updated) VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET plan=excluded.plan,updated=excluded.updated",b.workspaceId,b.plan,now()).run();
  return planView(env,b.workspaceId);
 }
+
+export async function listOrganizations(env){
+ const rows=(await q(env,`SELECT w.id,w.name,w.created,COALESCE(p.plan,'core') AS plan,
+ (SELECT COUNT(*) FROM saas_users u WHERE u.workspace_id=w.id) AS members,
+ (SELECT COUNT(*) FROM saas_projects j WHERE j.workspace_id=w.id) AS projects
+ FROM saas_workspaces w LEFT JOIN saas_commercial_plans p ON p.workspace_id=w.id
+ ORDER BY w.created DESC,w.id LIMIT 200`).all()).results;
+ return rows;
+}
