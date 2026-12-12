@@ -117,3 +117,26 @@ CREATE TABLE IF NOT EXISTS saas_runner_tokens (
  PRIMARY KEY(workspace_id,project_id),
  FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
 );
+
+CREATE TABLE IF NOT EXISTS saas_security_agents (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL,
+ name TEXT NOT NULL, source TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+ expires INTEGER NOT NULL, created INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(workspace_id,project_id,id),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_security_events (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+ event_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL,
+ observed INTEGER NOT NULL, received INTEGER NOT NULL, summary TEXT NOT NULL, metrics TEXT NOT NULL,
+ PRIMARY KEY(workspace_id,project_id,agent_id,event_id),
+ FOREIGN KEY(workspace_id,project_id,agent_id) REFERENCES saas_security_agents(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_security_recent ON saas_security_events(workspace_id,project_id,received);
+CREATE TRIGGER IF NOT EXISTS saas_security_agent_cap BEFORE INSERT ON saas_security_agents
+WHEN (SELECT COUNT(*) FROM saas_security_agents WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=100
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE TRIGGER IF NOT EXISTS saas_security_event_cap BEFORE INSERT ON saas_security_events
+WHEN (SELECT COUNT(*) FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=20000
+AND NOT EXISTS(SELECT 1 FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id AND agent_id=NEW.agent_id AND event_id=NEW.event_id)
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
