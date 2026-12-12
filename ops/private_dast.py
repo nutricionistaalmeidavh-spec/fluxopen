@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import uuid
 
 def docker_json(*args):
     return json.loads(subprocess.check_output(["docker",*args],timeout=20,text=True,stderr=subprocess.DEVNULL))
@@ -42,13 +43,16 @@ def execute(network_name,target,port,image,output):
     if not re.fullmatch(r"[a-z0-9./:_-]+@sha256:[a-f0-9]{64}",image):
         raise ValueError("Informe imagem ZAP local fixada por digest")
     if output.exists(): raise ValueError("Saída já existe")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",network_name):
+        raise ValueError("Nome de rede inválido")
     network=docker_json("network","inspect",network_name)[0]
     container=docker_json("container","inspect",target)[0]
     url=validate(network,container,network_name,port)
     with tempfile.TemporaryDirectory(prefix="blindora-dast-") as temp:
         # Writable directory is temporary and contains no repository or credentials.
         os.chmod(temp,0o777)
-        args=["docker","run","--rm","--pull","never","--network",network_name,
+        name="blindora-audit-"+uuid.uuid4().hex
+        args=["docker","run","--rm","--name",name,"--pull","never","--network",network_name,
               "--cap-drop","ALL","--security-opt","no-new-privileges",
               "--memory","2g","--cpus","2","--pids-limit","256",
               "--mount","type=bind,src="+temp+",dst=/zap/wrk",image,
@@ -56,12 +60,14 @@ def execute(network_name,target,port,image,output):
         try:
             proc=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=300)
         except subprocess.TimeoutExpired:
+            subprocess.run(["docker","rm","-f",name],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20,check=False)
             raise RuntimeError("Auditoria excedeu o limite; verifique o container no Docker")
         report=Path(temp)/"report.json"
         if proc.returncode not in (0,1,2) or not report.is_file() or report.is_symlink() or report.stat().st_size>20*1024*1024:
             raise RuntimeError("Execução incompleta; não interprete como ausência de risco")
         data=json.loads(report.read_text(encoding="utf-8"))
-        with output.open("x",encoding="utf-8") as f:
+        fd=os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w",encoding="utf-8") as f:
             json.dump(data,f,ensure_ascii=False)
         return proc.returncode
 
