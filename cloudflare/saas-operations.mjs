@@ -79,3 +79,30 @@ export async function listOrganizations(env){
  ORDER BY w.created DESC,w.id LIMIT 200`).all()).results;
  return rows;
 }
+
+export async function billingView(env,w){
+ return (await q(env,"SELECT id,amount_cents,due,description,payment_url,status,created,updated FROM saas_billing WHERE workspace_id=? ORDER BY created DESC,id LIMIT 100",w).all()).results;
+}
+export async function billingWrite(env,b,method){
+ const w=b.workspaceId;
+ if(!/^[a-f0-9-]{36}$/.test(w||""))fail(422,"Organização inválida");
+ if(!await q(env,"SELECT id FROM saas_workspaces WHERE id=?",w).first())fail(404,"Organização não encontrada");
+ if(method==="PATCH"){
+  if(!/^[a-f0-9-]{36}$/.test(b.id||"")||!["pending","paid","cancelled"].includes(b.status))fail(422,"Cobrança inválida");
+  const result=await q(env,"UPDATE saas_billing SET status=?,updated=? WHERE workspace_id=? AND id=?",b.status,now(),w,b.id).run();
+  if(!Number(result.meta?.changes))fail(404,"Cobrança não encontrada");
+  return {ok:true};
+ }
+ if(!Number.isSafeInteger(b.amountCents)||b.amountCents<1||b.amountCents>100000000||typeof b.description!=="string"||!b.description.trim()||b.description.length>200||/[\x00-\x1f]/.test(b.description))fail(422,"Dados inválidos");
+ if(typeof b.due!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.due)||!Number.isFinite(Date.parse(b.due))||new Date(b.due).toISOString().slice(0,10)!==b.due)fail(422,"Vencimento inválido");
+ let link=null;
+ if(b.paymentUrl){
+  let u;try{u=new URL(b.paymentUrl)}catch{fail(422,"Link inválido")}
+  const allowed=String(env.SAAS_PAYMENT_ORIGINS||"").split(",").map(x=>x.trim());
+  if(u.protocol!=="https:"||u.username||u.password||!allowed.includes(u.origin)||u.href.length>1000)fail(422,"Origem de pagamento não autorizada");
+  link=u.href;
+ }
+ const id=crypto.randomUUID(),t=now();
+ await q(env,"INSERT INTO saas_billing(workspace_id,id,amount_cents,due,description,payment_url,created,updated) VALUES(?,?,?,?,?,?,?,?)",w,id,b.amountCents,b.due,b.description.trim(),link,t,t).run();
+ return {id};
+}
