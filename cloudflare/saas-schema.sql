@@ -187,3 +187,10 @@ CREATE TABLE IF NOT EXISTS saas_commercial_plans (
 );
 CREATE INDEX IF NOT EXISTS saas_security_agent_workspace ON saas_security_agents(workspace_id,revoked,expires,last_seen);
 CREATE INDEX IF NOT EXISTS saas_findings_workspace_status ON saas_findings(workspace_id,status,severity);
+
+-- Backfill existing telemetry once per correlation key, never overwrite incident lifecycle.
+INSERT INTO saas_incidents(workspace_id,project_id,id,agent_id,source,kind,summary,severity,bucket,first_seen,last_seen,occurrences)
+SELECT workspace_id,project_id,lower(hex(randomblob(16))),agent_id,source,kind,summary,severity,observed/86400,min(observed),max(observed),count(*)
+FROM saas_security_events WHERE severity IN ('high','critical') OR (severity='medium' AND kind IN ('security','alert','http','tls'))
+GROUP BY workspace_id,project_id,agent_id,source,kind,summary,severity,observed/86400
+ON CONFLICT(workspace_id,project_id,agent_id,source,kind,summary,severity,bucket) DO NOTHING;
