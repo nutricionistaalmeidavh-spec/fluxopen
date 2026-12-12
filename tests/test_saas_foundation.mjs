@@ -272,3 +272,30 @@ test("workspace session alone cannot access administrator recovery or customer m
   assert.equal(response.status,401);
  }
 });
+
+test("email verification, opt-in and private self-service recovery",async()=>{
+ const env=fixture(),a=await account(env,"mail@example.org"),sent=[];
+ env.SAAS_MAIL_SEND=async message=>{sent.push(message)};
+ assert.equal((await req(env,"recovery/request","POST",{email:"mail@example.org"})).status,200);
+ assert.equal(sent.length,0);
+ assert.equal((await req(env,"email/verify/request","POST",{},a)).status,200);
+ assert.equal(sent.length,1);assert.equal(sent[0].to,"mail@example.org");
+ assert.equal((await req(env,"email/verify/confirm","POST",{token:sent[0].token},a)).status,200);
+ assert.equal((await req(env,"email/preferences","POST",{alerts:true},a)).status,200);
+ assert.equal((await req(env,"recovery/request","POST",{email:"unknown@example.org"})).status,200);
+ assert.equal((await req(env,"recovery/request","POST",{email:"mail@example.org"})).status,200);
+ assert.equal(sent.length,2);
+ assert.equal((await req(env,"recovery","POST",{token:sent[1].token,password:"another-long-password-123"})).status,200);
+ assert.equal((await req(env,"session","GET",undefined,a)).status,401);
+});
+test("optional billing is administrator controlled and isolated",async()=>{
+ const env=fixture(),a=await account(env,"billing-a@example.org"),b=await account(env,"billing-b@example.org");
+ const w=(await (await req(env,"session","GET",undefined,a)).json()).workspaceId;
+ assert.equal((await req(env,"admin/billing","POST",{workspaceId:w,amountCents:1000,due:"2027-01-01",description:"Suporte opcional"})).status,201);
+ const own=await (await req(env,"billing","GET",undefined,a)).json();
+ assert.equal(own.length,1);assert.equal(own[0].amount_cents,1000);
+ assert.equal((await (await req(env,"billing","GET",undefined,b)).json()).length,0);
+ assert.equal((await req(env,"billing","POST",{id:own[0].id,status:"paid"},a)).status,404);
+ assert.equal((await req(env,"admin/billing","PATCH",{workspaceId:w,id:own[0].id,status:"paid"})).status,200);
+ assert.equal((await (await req(env,"billing","GET",undefined,a)).json())[0].status,"paid");
+});
