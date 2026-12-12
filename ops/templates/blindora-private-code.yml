@@ -1,0 +1,53 @@
+# Opt-in example: copy to .github/workflows/blindora.yml in a PRIVATE, trusted repository.
+# Runner must be ephemeral, isolated, operator-provisioned; no public/untrusted PRs.
+# Install Blindora checkout, scanner binaries and rules beforehand.
+name: Blindora private code audit
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.event.repository.private == true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, blindora-ephemeral]
+    timeout-minutes: 30
+    env:
+      BLINDORA_HOME: ${{ vars.BLINDORA_HOME }}
+      BLINDORA_RULES: ${{ vars.BLINDORA_RULES }}
+      BLINDORA_ORIGIN: ${{ vars.BLINDORA_ORIGIN }}
+      BLINDORA_ASSET: ${{ vars.BLINDORA_ASSET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run local security scanners
+        id: scan
+        shell: bash
+        run: |
+          set -eu
+          export PYTHONPATH="$BLINDORA_HOME"
+          report="$(mktemp -d "$RUNNER_TEMP/blindora.XXXXXXXX")/report.json"
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+          result=0
+          python3 -m scanner.local_code_runner "$GITHUB_WORKSPACE" --authorized --rules "$BLINDORA_RULES" --output "$report" || result=$?
+          test -s "$report"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+      - name: Upload normalized report
+        if: steps.scan.outcome == 'success'
+        shell: bash
+        env:
+          FLUXOPEN_RUNNER_TOKEN: ${{ secrets.FLUXOPEN_RUNNER_TOKEN }}
+          REPORT: ${{ steps.scan.outputs.report }}
+          SCAN_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          export PYTHONPATH="$BLINDORA_HOME"
+          cd "$BLINDORA_HOME"
+          python3 -m scanner.upload_code_report "$REPORT" --origin "$BLINDORA_ORIGIN" --asset "$BLINDORA_ASSET" --commit "$SCAN_COMMIT" --confirm-upload
+      - name: Check scanner coverage
+        if: always() && steps.scan.outcome == 'success'
+        env:
+          RESULT: ${{ steps.scan.outputs.result }}
+        run: test "$RESULT" = 0
