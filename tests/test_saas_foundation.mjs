@@ -204,3 +204,20 @@ test("security agent enrollment, source scope, deduplication, tenant isolation a
  assert.equal((await req(env,path,"DELETE",{id:agent.id},a)).status,200);
  assert.equal((await send(event)).status,401);
 });
+
+test("report comparison is tenant scoped and absence does not imply resolution",async()=>{
+ const env=fixture(),a=await account(env,"compare-a@example.org"),b=await account(env,"compare-b@example.org");
+ const p=await (await req(env,"projects","POST",{name:"Compare"},a)).json(),base="projects/"+p.id;
+ const asset=await (await req(env,base+"/assets","POST",{kind:"repository",environment:"development",locator:"example/repo"},a)).json();
+ const report=async()=> (await (await req(env,base+"/reports","POST",{assetId:asset.id,modules:[{tool:"gitleaks",status:"completed"}]},a)).json()).id;
+ const before=await report(),after=await report();
+ const item={tool:"gitleaks",ruleId:"secret-rule",location:"src/example.txt",severity:"high",title:"Example finding"};
+ assert.equal((await req(env,base+"/findings","POST",{reportId:before,findings:[item]},a)).status,200);
+ const path=base+"/reports/compare?before="+before+"&after="+after;
+ assert.equal((await req(env,path,"GET",undefined,b)).status,404);
+ const result=await (await req(env,path,"GET",undefined,a)).json();
+ assert.equal(result.notObservedCount,1);assert.equal(result.newCount,0);
+ assert.match(result.note,/não confirma/);
+ const findings=await (await req(env,base+"/findings","GET",undefined,a)).json();
+ assert.equal(findings[0].status,"open");
+});
