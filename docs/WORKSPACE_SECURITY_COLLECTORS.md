@@ -16,19 +16,21 @@ python3 ops/security_collector.py suricata --file /var/log/suricata/eve.json --c
 python3 ops/security_collector.py clamav --file /caminho/clamav-scan.log --confirm-upload
 ```
  
-Use arquivos rotacionados ou lotes de até mil eventos. A entrada é JSON por linha, exceto ClamAV (linhas terminadas em FOUND). São exportados IDs de regras, severidades e resumos mínimos; não são exportados logs brutos, caminhos, IPs ou nomes de usuários. Os horários representam a coleta, não necessariamente a origem do evento. A deduplicação usa a identidade do registro por coletor. Integrações externas devem ser instaladas explicitamente pelo administrador.
+Use arquivos rotacionados ou lotes de até mil eventos. A entrada é JSON por linha, exceto ClamAV (linhas terminadas em FOUND). São exportados IDs de regras, severidades e resumos mínimos; não são exportados logs brutos, caminhos, IPs ou nomes de usuários. O horário original é preservado quando o JSON informa data com fuso ou timestamp Unix; caso contrário representa a coleta. Registros fora da janela de 30 dias são descartados com aviso. A deduplicação usa a identidade do registro por coletor. Integrações externas devem ser instaladas explicitamente pelo administrador.
  
-Microsoft Defender: em PowerShell autorizado, exporte os eventos operacionais para um arquivo JSONL:
+Microsoft Defender: em Windows autorizado, pode usar diretamente python ops/security_collector.py defender --confirm-upload --interval 300. Alternativamente, em PowerShell autorizado, exporte os eventos operacionais para um arquivo JSONL:
  
 ```powershell
 Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1116,1117,1118,1119,5001,5007; StartTime=(Get-Date).AddHours(-24)} | ForEach-Object { @{Id=$_.Id; RecordId=$_.RecordId; TimeCreated=$_.TimeCreated.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress } | Set-Content -Encoding utf8 defender.jsonl
 python ops/security_collector.py defender --file defender.jsonl --confirm-upload
 ```
  
-Agende explicitamente com cron ou Agendador de Tarefas da máquina autorizada. O monitor HTTP usa HEAD, não segue redirecionamentos, verifica TLS e reporta latência e validade do certificado; não é scanner de vulnerabilidades. O coletor não recebe comandos remotos. Não instala antivírus, não intercepta tráfego e não modifica políticas de segurança.
+Agende explicitamente com cron ou Agendador de Tarefas da máquina autorizada, ou inicie o coletor em primeiro plano com --interval 300. O processo repete a coleta e tenta reenviar o lote pendente com os mesmos IDs; não há spool persistente entre reinicializações. O monitor HTTP usa HEAD, não segue redirecionamentos, verifica TLS e reporta latência e validade do certificado; não é scanner de vulnerabilidades. O coletor não recebe comandos remotos. Não instala antivírus, não intercepta tráfego e não modifica políticas de segurança.
  
+Exemplo de agente contínuo autorizado: python3 ops/security_collector.py agent --system-events --confirm-upload --interval 300. A leitura do journal ou Windows Security exige permissão local adequada; falhas são reportadas sem revelar o conteúdo dos logs.
+
 ## Estado e limites
-P9: monitor HTTP/TLS local, sem agendamento central ou verificação contínua de CVE. P10: inventário básico, não serviço residente. P11–P13: adaptadores de logs e painel; testes com instalações reais e provisionamento de motores pendentes. P6 inclui comparação histórica por ativo, sem IA/cobrança/cadastro público. P7 inclui executor de laboratório Docker, não execução gerenciada externa. P8 inclui template de CI privada, ainda não instalado no repositório de cliente. Não habilitar DAST comercial no executor legado. Não confundir alertas de origem externa com achados confirmados.
+P9: monitor HTTP/TLS local, sem agendamento central ou verificação contínua de CVE. P10: inventário básico, coleta nativa opcional de falhas SSH/sudo ou Windows Security e modo contínuo em primeiro plano, sem instalador de serviço. P11–P13: adaptadores de logs e painel; testes com instalações reais e provisionamento de motores pendentes. P6 inclui comparação histórica por ativo, sem IA/cobrança/cadastro público. P7 inclui executor de laboratório Docker, não execução gerenciada externa. P8 inclui template de CI privada, ainda não instalado no repositório de cliente. Não habilitar DAST comercial no executor legado. Não confundir alertas de origem externa com achados confirmados.
 
 ## P7 — auditoria privada de laboratório
 O operador instala previamente Docker e uma imagem ZAP revisada e fixada por digest. Use somente uma VM de laboratório dedicada, sem dados sensíveis, sem outros serviços e com bloqueio de saída no firewall da VM. Crie uma bridge Docker interna e coloque exclusivamente o container web autorizado nessa rede. Não publique portas. Execute:
