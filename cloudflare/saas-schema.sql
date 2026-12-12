@@ -194,3 +194,26 @@ SELECT workspace_id,project_id,lower(hex(randomblob(16))),agent_id,source,kind,s
 FROM saas_security_events WHERE severity IN ('high','critical') OR (severity='medium' AND kind IN ('security','alert','http','tls'))
 GROUP BY workspace_id,project_id,agent_id,source,kind,summary,severity,observed/86400
 ON CONFLICT(workspace_id,project_id,agent_id,source,kind,summary,severity,bucket) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS saas_email_settings (
+ user_id TEXT PRIMARY KEY REFERENCES saas_users(id), verified_at INTEGER NOT NULL DEFAULT 0,
+ alerts INTEGER NOT NULL DEFAULT 0 CHECK(alerts IN (0,1)), last_digest INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS saas_email_challenges (
+ user_id TEXT PRIMARY KEY REFERENCES saas_users(id), token_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saas_mail_limits (
+ bucket TEXT PRIMARY KEY, since INTEGER NOT NULL, attempts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saas_billing (
+ workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id), id TEXT NOT NULL,
+ amount_cents INTEGER NOT NULL CHECK(amount_cents>0), due TEXT NOT NULL, description TEXT NOT NULL,
+ payment_url TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','cancelled')),
+ created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_billing_recent ON saas_billing(workspace_id,created);
+CREATE TRIGGER IF NOT EXISTS saas_billing_cap BEFORE INSERT ON saas_billing
+WHEN (SELECT COUNT(*) FROM saas_billing WHERE workspace_id=NEW.workspace_id)>=1000
+BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+CREATE INDEX IF NOT EXISTS saas_security_events_workspace_received ON saas_security_events(workspace_id,received);
+CREATE INDEX IF NOT EXISTS saas_incident_digest ON saas_incidents(workspace_id,last_seen,status);
