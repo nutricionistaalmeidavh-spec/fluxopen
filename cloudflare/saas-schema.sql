@@ -140,3 +140,50 @@ CREATE TRIGGER IF NOT EXISTS saas_security_event_cap BEFORE INSERT ON saas_secur
 WHEN (SELECT COUNT(*) FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=20000
 AND NOT EXISTS(SELECT 1 FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id AND agent_id=NEW.agent_id AND event_id=NEW.event_id)
 BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+
+-- P14–P18: incidents, notification inbox, account recovery and optional commercial metadata.
+CREATE TABLE IF NOT EXISTS saas_incidents (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL,
+ agent_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL,
+ severity TEXT NOT NULL, bucket INTEGER NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+ occurrences INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','closed')),
+ PRIMARY KEY(workspace_id,project_id,id),
+ UNIQUE(workspace_id,project_id,agent_id,source,kind,summary,severity,bucket),
+ FOREIGN KEY(workspace_id,project_id,agent_id) REFERENCES saas_security_agents(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_incidents_recent ON saas_incidents(workspace_id,project_id,last_seen);
+CREATE INDEX IF NOT EXISTS saas_incidents_workspace ON saas_incidents(workspace_id,status);
+CREATE TABLE IF NOT EXISTS saas_incident_history (
+ id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, incident_id TEXT NOT NULL,
+ actor_id TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL,
+ FOREIGN KEY(workspace_id,project_id,incident_id) REFERENCES saas_incidents(workspace_id,project_id,id)
+);
+CREATE TABLE IF NOT EXISTS saas_incident_reads (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, incident_id TEXT NOT NULL, user_id TEXT NOT NULL,
+ seen_occurrences INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,incident_id,user_id),
+ FOREIGN KEY(workspace_id,project_id,incident_id) REFERENCES saas_incidents(workspace_id,project_id,id)
+);
+-- Correlate only newly inserted, distinct events, scoped to a sensor and UTC day.
+CREATE TRIGGER IF NOT EXISTS saas_correlate_security_event AFTER INSERT ON saas_security_events
+WHEN NEW.severity IN ('high','critical') OR (NEW.severity='medium' AND NEW.kind IN ('security','alert','http','tls'))
+BEGIN
+ INSERT INTO saas_incidents(workspace_id,project_id,id,agent_id,source,kind,summary,severity,bucket,first_seen,last_seen)
+ VALUES(NEW.workspace_id,NEW.project_id,lower(hex(randomblob(16))),NEW.agent_id,NEW.source,NEW.kind,NEW.summary,NEW.severity,NEW.observed/86400,NEW.observed,NEW.observed)
+ ON CONFLICT(workspace_id,project_id,agent_id,source,kind,summary,severity,bucket) DO UPDATE SET
+ occurrences=occurrences+1,first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen),
+ status=CASE WHEN status='closed' THEN 'open' ELSE status END;
+END;
+CREATE TABLE IF NOT EXISTS saas_recovery_tokens (
+ user_id TEXT PRIMARY KEY REFERENCES saas_users(id), token_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS saas_revoke_sessions_after_password_change AFTER UPDATE OF password_hash ON saas_users
+BEGIN
+ DELETE FROM saas_sessions WHERE user_id=NEW.id;
+ DELETE FROM saas_recovery_tokens WHERE user_id=NEW.id;
+END;
+CREATE TABLE IF NOT EXISTS saas_commercial_plans (
+ workspace_id TEXT PRIMARY KEY REFERENCES saas_workspaces(id),
+ plan TEXT NOT NULL CHECK(plan IN ('core','pro','agency')), updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS saas_security_agent_workspace ON saas_security_agents(workspace_id,revoked,expires,last_seen);
+CREATE INDEX IF NOT EXISTS saas_findings_workspace_status ON saas_findings(workspace_id,status,severity);
