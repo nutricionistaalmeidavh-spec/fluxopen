@@ -1,4 +1,4 @@
-import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan} from "./saas-operations.mjs";
+import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
@@ -177,6 +177,9 @@ export async function handleSaas(req,env,adminAuth){
     ]);
    }
    return json(await ownerGithub(env,{workspace_id:adminTenantId,csrf:"admin:"+session.csrf},data,action,adminProjectId));
+  }
+  if(path==="admin/organizations"&&method==="GET"){
+   await adminAuth(req,env,false);return json(await listOrganizations(env));
   }
   if(path==="admin/plan"&&method==="POST"){
    await adminAuth(req,env,true);origin(req);return json(await setPlan(env,await body(req)));
