@@ -1,0 +1,26 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Blindora Local" Manufacturer="Blindora" Version="1.0.0"
+           UpgradeCode="4E08F0F3-8036-4E51-AC53-5A67FF434326" Scope="perUser" Language="1046">
+    <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais recente da Blindora instalada." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Blindora Local">
+          <Component Id="DesktopApp" Guid="94643A81-4799-4819-8D16-01C9B3D254B2">
+            <File Id="Executable" Source="Blindora.exe" />
+            <File Source="LICENSE.txt" />
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Blindora Local"
+                      Target="[#Executable]" WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveAppFolder" Directory="INSTALLFOLDER" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Blindora\Local" Name="Installed"
+                           Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Local" Title="Blindora Local">
+      <ComponentRef Id="DesktopApp" />
+    </Feature>
+  </Package>
+</Wix>

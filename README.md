@@ -2,6 +2,8 @@
 
 Painel **mobile-first, gratuito, open source e self-hosted** para testes de segurança autorizados em sites e APIs. Um cadastro de alvo, um disparo de auditoria, um resultado centralizado por scanner, com exportação JSON e HTML.
 
+[Blindora Local para Windows](desktop/README.md) permite revisar pastas e importar relatórios offline, sem Docker. [Baixar instalador ou versão portátil](https://github.com/nutricionistaalmeidavh-spec/fluxopen/releases/tag/blindora-local-v1.0.0).
+
 ## Módulos incluídos
 
 | Ferramenta | Tipo | Função |
