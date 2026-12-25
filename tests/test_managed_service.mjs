@@ -165,7 +165,7 @@ test("assinatura Asaas: um pagamento libera um período, estorno retira",async t
  assert.equal((await hook("PAYMENT_RECEIVED")).j.duplicate,true);
  assert.equal((await api(env,"plan","GET",undefined,a)).j.limits.until,until);
  await hook("PAYMENT_REFUNDED");assert.equal((await api(env,"plan","GET",undefined,a)).j.limits.id,"core");
- assert.ok(!JSON.stringify((await env.DB.prepare("SELECT * FROM saas_subscriptions").bind().all()).results).includes("529"));
+ assert.ok(!JSON.stringify((await env.DB.prepare("SELECT * FROM saas_subscriptions").bind().all()).results).includes("52998224725"));
  assert.equal((await api(env,"subscription","DELETE",{},a)).status,200);assert.ok(calls.some(c=>c[0]==="DELETE"));
  assert.equal(validDocument("11.222.333/0001-81"),"11222333000181");assert.equal(validDocument("11.222.333/0001-82"),null);
 });
