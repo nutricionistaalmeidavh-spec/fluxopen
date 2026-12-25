@@ -163,7 +163,7 @@ namespace Blindora {
                 detail.Text="Selecione um alerta para ver os detalhes. A revisão cobre apenas os tipos de arquivo e regras suportados.";
                 rows.BeginUpdate();
                 foreach(var item in selected.findings) {
-                    var row=new ListViewItem(new[]{item.severity,item.tool,item.location,item.title}) {Tag=item};
+                    var row=new ListViewItem(new[]{Review.Level(item.severity),item.tool=="blindora"?"Blindora":item.tool,item.location+(item.line>0?":"+item.line:""),item.title}) {Tag=item};
                     rows.Items.Add(row);
                 }
                 export.Enabled=true;

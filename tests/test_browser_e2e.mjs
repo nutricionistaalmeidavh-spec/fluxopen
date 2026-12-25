@@ -106,3 +106,50 @@ test("FluxOpen Workspace: login, project, asset and finding import through real 
   assert.ok(size.scroll<=size.viewport+2,JSON.stringify(size));
  }finally{await browser.close();DB.close()}
 });
+
+test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultado e usa o assistente",async()=>{
+ const {sqliteBinding}=await import("../ops/local_workspace.mjs");
+ const {default:worker}=await import("../cloudflare/worker.mjs");
+ const origin="https://blindora.test",orders=[],original=globalThis.fetch;
+ const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long",MODAL_EXECUTOR_URL:"https://x.modal.run/",SAAS_RESOLVE_TXT:async()=>{const r=await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().first();return [r.challenge]}};
+ env.AI={run:async(_m,i)=>i.messages.at(-1).role==="tool"?{choices:[{message:{content:"Comece pelo cabeçalho CSP."}}]}:{choices:[{message:{content:"",tool_calls:[{id:"1",type:"function",function:{name:"listar_achados",arguments:"{}"}}]}}]}};
+ globalThis.fetch=async(u,o)=>{orders.push(JSON.parse(Buffer.from(JSON.parse(o.body).payload,"base64url")));return Response.json({accepted:true})};
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
+  page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+  await page.route(origin+"/**",async route=>{
+   const q=route.request(),res=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);
+   await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
+  });
+  await page.goto(origin+"/saas");
+  await page.getByText("Criar conta grátis").click();
+  await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
+  await page.locator("#signupPassword").fill("uma-senha-bem-longa-1");await page.locator("#signupTerms").check();
+  await page.locator("#signupForm button").click();
+  await page.locator("#usage").getByText(/0 de 3 auditorias/).waitFor();
+  await page.locator("#projectName").fill("Site da padaria");await page.locator("#projectForm button").click();
+  await page.getByRole("button",{name:"Abrir",exact:true}).click();
+  await page.locator("#locator").fill("https://padaria-aurora.com.br/");await page.locator("#assetForm button").click();
+  await page.locator("#assets").getByText("Domínio não verificado").waitFor();
+  await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#authReference").fill("Site próprio da empresa");
+  await page.getByRole("button",{name:"Gerar TXT"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
+  await page.getByRole("button",{name:"Verificar TXT"}).click();await page.locator("#challengeText").getByText("Controle DNS verificado").waitFor();
+  await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
+  await page.locator("#scanForm button").first().click();await page.locator("#scans").getByText("Em andamento").waitFor();
+  const o=orders[0],done=await worker.fetch(new Request(origin+"/api/executor/callback",{method:"POST",headers:{authorization:"Bearer "+o.token},body:JSON.stringify({id:o.id,url:o.url,mode:o.mode,status:"completed",modules:o.tools.map(tool=>({tool,status:"ok",excerpt:""})),findings:[{tool:"zap",rule_id:"10038",severity:"medium",title:"Content Security Policy Header Not Set",url:o.url}]})}),env);
+  assert.equal(done.status,200);
+  await page.locator("#refreshScans").click();await page.locator("#scans").getByText("Concluída").waitFor();
+  await page.getByRole("button",{name:"Ver resultado"}).click();await page.locator("#scans").getByText(/1 alertas/).waitFor();
+  await page.locator("#findings").getByText("Média").waitFor();
+  await page.getByRole("button",{name:"Por onde eu começo?"}).click();await page.locator("#chat").getByText("Comece pelo cabeçalho CSP.").waitFor();
+  if(process.env.SHOTS){
+   await page.locator("#sections").scrollIntoViewIfNeeded();
+   for(const [n,id] of [["auditoria","s-audits"],["assistente","s-assistant"],["achados","s-findings"]]){await page.evaluate(i=>document.getElementById(i).scrollIntoView({behavior:"instant"}),id);await page.waitForTimeout(150);await page.screenshot({path:process.env.SHOTS+"/"+n+".png"})}
+   await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/desktop.png"});await page.setViewportSize({width:390,height:844});
+  }
+  assert.deepEqual(errors,[]);
+  const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
+  assert.ok(size.scroll<=size.viewport+2,JSON.stringify(size));
+ }finally{globalThis.fetch=original;await browser.close();env.DB.close()}
+});

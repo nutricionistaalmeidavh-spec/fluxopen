@@ -24,7 +24,7 @@ async function jwt(env){
  return message+"."+b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(message)));
 }
 async function github(path,token,options={}){
- const r=await fetch("https://api.github.com"+path,{...options,redirect:"error",headers:{"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"FluxOpen-App","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"}});
+ const r=await fetch("https://api.github.com"+path,{...options,redirect:"manual",headers:{"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"FluxOpen-App","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"}});
  if(!r.ok)fail(502,"GitHub retornou HTTP "+r.status);return r.json();
 }
 export async function connectRepository(req,env,adminAuth){
@@ -70,7 +70,7 @@ export async function ownerGithub(env,user,data,action,projectId){
   if(!flow.verifier||typeof data.code!=="string"||data.code.length>256||!data.code)fail(422,"Código de autorização inválido");
   const claimed=await db(env,"UPDATE saas_github_oauth SET verifier=NULL WHERE state=? AND session_id=? AND verifier=?",data.state,session,flow.verifier).run();
   if(!claimed.meta.changes)fail(409,"Autorização já processada");
-  const response=await fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"error",headers:{Accept:"application/json"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,redirect_uri:callback,code:data.code,code_verifier:flow.verifier})});
+  const response=await fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"manual",headers:{Accept:"application/json"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,redirect_uri:callback,code:data.code,code_verifier:flow.verifier})});
   if(!response.ok)fail(502,"GitHub não concluiu a autorização");
   const {access_token:token}=await response.json();
   if(typeof token!=="string"||!token)fail(403,"GitHub não concedeu acesso");

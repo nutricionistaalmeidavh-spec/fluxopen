@@ -163,7 +163,7 @@ export async function registrationOptions(req,env,sessionHash){
   const keys=(await env.DB.prepare("SELECT id FROM passkeys LIMIT 20").all()).results||[];
   const info=await env.DB.prepare("SELECT email FROM admin_identity WHERE id=1").first();
   return{cookie,body:{
-    challenge,rp:{id:rpId,name:"FluxOpen"},user:{id:"Zmx1eG9wZW4tYWRtaW4",name:info?.email||"FluxOpen Admin",displayName:"Administrador FluxOpen"},
+    challenge,rp:{id:rpId,name:"Blindora"},user:{id:"Zmx1eG9wZW4tYWRtaW4",name:info?.email||"Blindora Admin",displayName:"Administrador Blindora"},
     pubKeyCredParams:[{type:"public-key",alg:-7}],timeout:60000,attestation:"none",
     authenticatorSelection:{residentKey:"required",requireResidentKey:true,userVerification:"required"},
     excludeCredentials:keys.map(x=>({type:"public-key",id:x.id}))

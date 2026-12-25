@@ -1,5 +1,5 @@
 /**
- * FluxOpen standalone security report layout.
+ * Blindora standalone security report layout.
  * No browser scripts, remote fonts, external stylesheets or paid dependencies.
  * The original signed report is not modified. Technical evidence stays collapsed.
  */
@@ -25,7 +25,7 @@ export function friendlyReportFilename(report,format="html") {
   if(!["html","json"].includes(format))throw new Error("Formato inválido");
   const host=hostFor(report).replace(/[^a-z0-9.-]/g,"").slice(0,75).replace(/^\.+|\.+$/g,"")||"alvo";
   const p=timeParts(report);
-  const prefix=format==="html"?"FluxOpen_Relatorio_Seguranca":"FluxOpen_Dados_Tecnicos";
+  const prefix=format==="html"?"Blindora_Relatorio_Seguranca":"Blindora_Dados_Tecnicos";
   return prefix+"_"+host+"_"+p.day+"-"+p.month+"-"+p.year+"_"+p.hour+"-"+p.minute+"."+format;
 }
 function displayURL(raw){
@@ -133,8 +133,8 @@ export function renderProfessionalReport(report,friendly){
   const groups=renderFindings(GROUPS,friendly);
   const statusTitle=error?"Análise parcialmente concluída":incomplete?"Análise com ressalvas":"Análise concluída";
   const banner=error?"Uma ou mais ferramentas não terminaram. Os achados das ferramentas concluídas continuam disponíveis; o resultado não substitui avaliação manual.":friendly.assessment;
-  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Relatório de Segurança | '+htmlEscape(host)+' | FluxOpen</title><style>'+printStyles()+'</style></head><body><div class="document">'+
-    '<header class="hero"><div class="brand"><div class="brand-left"><span class="mark" aria-hidden="true">F</span>FluxOpen</div><div class="brand-right">AUDITORIA DE SEGURANÇA<br>RELATÓRIO EXECUTIVO</div></div>'+
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Relatório de Segurança | '+htmlEscape(host)+' | Blindora</title><style>'+printStyles()+'</style></head><body><div class="document">'+
+    '<header class="hero"><div class="brand"><div class="brand-left"><span class="mark" aria-hidden="true">B</span>Blindora</div><div class="brand-right">AUDITORIA DE SEGURANÇA<br>RELATÓRIO EXECUTIVO</div></div>'+
     '<div class="hero-inner"><div class="eyebrow">RELATÓRIO DE SEGURANÇA</div><h1>Relatório de Segurança</h1><div class="domain">'+htmlEscape(host)+'</div><div class="hero-meta"><span>'+dateLabel+'</span><span>'+(report.mode==="active"?"Modo ativo":"Modo conservador")+'</span><span>'+statusTitle+'</span></div><p class="hero-summary">Análise automatizada com resultados explicados em português e evidências técnicas disponíveis para consulta.</p></div></header>'+
     '<main class="content">'+nav+
     '<section class="block" id="overview"><div class="kicker">01 / PANORAMA</div><h2>Visão geral</h2><div class="callout status-banner '+(incomplete?"incomplete":"")+'"><h3>'+statusTitle+'</h3><p>'+htmlEscape(banner)+'</p></div><div class="metric-grid">'+metrics+'</div>'+flags+'</section>'+
@@ -143,6 +143,6 @@ export function renderProfessionalReport(report,friendly){
     '<section class="block" id="action-plan"><div class="kicker">04 / PRÓXIMAS AÇÕES</div><h2>Plano de correção e próximos passos</h2>'+ (actionsHtml?'<ol class="action-plan">'+actionsHtml+'</ol>':'<p>Sem correções automáticas recomendadas. Revise as evidências antes de tomar decisões.</p>')+
     '<div class="disclaimer"><strong>Sobre este resultado</strong><ul>'+disclaimer+'</ul></div></section>'+
     '<section class="block technical" id="technical"><div class="kicker">05 / REGISTROS ORIGINAIS</div><h2>Detalhes técnicos</h2><p class="tech-note">Os registros completos ficam ocultos por padrão. Eles podem incluir parâmetros de URL e dados de teste; compartilhe o arquivo apenas com pessoas autorizadas.</p>'+tech+'</section>'+
-    '<footer class="footer"><span>FluxOpen · Relatório gerado automaticamente, sem serviços pagos</span><span>Alvo: '+htmlEscape(host)+' · '+dateLabel+'</span></footer>'+
+    '<footer class="footer"><span>Blindora · Relatório gerado automaticamente, sem serviços pagos</span><span>Alvo: '+htmlEscape(host)+' · '+dateLabel+'</span></footer>'+
     '</main></div></body></html>';
 }

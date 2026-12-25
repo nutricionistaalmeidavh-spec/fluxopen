@@ -21,9 +21,9 @@ const report={
 };
 test("nome HTML é legível, inclui domínio e data/hora, sem ID opaco",()=>{
   const name=friendlyReportFilename(report,"html");
-  assert.match(name,/^FluxOpen_Relatorio_Seguranca_artisys\.dev_08-11-2026_[0-9]{2}-[0-9]{2}\.html$/);
+  assert.match(name,/^Blindora_Relatorio_Seguranca_artisys\.dev_08-11-2026_[0-9]{2}-[0-9]{2}\.html$/);
   assert.doesNotMatch(name,/6cba6977|[<>/\\?*":|]/);
-  assert.match(friendlyReportFilename(report,"json"),/^FluxOpen_Dados_Tecnicos_artisys\.dev_08-11-2026_/);
+  assert.match(friendlyReportFilename(report,"json"),/^Blindora_Dados_Tecnicos_artisys\.dev_08-11-2026_/);
 });
 test("exportação tem capa, visão geral, prioridades, plano, evidências e impressão",()=>{
   const html=renderFriendlyHtml(report);
@@ -54,7 +54,7 @@ test("arquivo é independente, sem JS, fontes externas ou CDN",()=>{
 });
 test("domínio inválido não cria caminho ou nome perigoso",()=>{
   const data={...report,url:"https://exemplo.tld:8443/x",ended:null};
-  assert.match(friendlyReportFilename(data,"html"),/^FluxOpen_Relatorio_Seguranca_exemplo\.tld_08-11-2026_/);
+  assert.match(friendlyReportFilename(data,"html"),/^Blindora_Relatorio_Seguranca_exemplo\.tld_08-11-2026_/);
 });
 
 test("HTML oculta credenciais em evidencias e logs, mantendo alerta tecnico",()=>{
