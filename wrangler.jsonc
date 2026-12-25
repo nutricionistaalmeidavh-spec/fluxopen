@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "blindora-dev",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-11-08",
+  // Variáveis e secrets criados no painel da Cloudflare são preservados.
+  "keep_vars": true,
+  "env": {
+    "homologacao": {
+      "name": "blindora-homologacao",
+      "ai": { "binding": "AI" },
+      "triggers": { "crons": ["* * * * *"] },
+      "d1_databases": [{ "binding": "DB", "database_name": "blindora-homologacao", "database_id": "084ce2c7-ec0a-4ff0-ac29-84dcddeba130" }],
+      "vars": {
+        "SAAS_ENABLED": "1",
+        "SAAS_SIGNUP": "1",
+        "PUBLIC_ORIGIN": "https://blindora-homologacao.nutricionistaalmeidavh.workers.dev",
+        "MODAL_EXECUTOR_URL": "https://nutricionistaalmeidavh-spec-teste--blindora-executor.us-east.modal.run/"
+      }
+    },
+    "producao": {
+      "name": "fluxopen-security",
+      "ai": { "binding": "AI" },
+      "triggers": { "crons": ["* * * * *"] },
+      "d1_databases": [{ "binding": "DB", "database_name": "fluxopen-security", "database_id": "6ef661d0-de4b-4ac3-b365-609fc8713cd4" }],
+      "vars": {
+        "SAAS_ENABLED": "1",
+        "PUBLIC_ORIGIN": "https://fluxopen-security.nutricionistaalmeidavh.workers.dev",
+        "MODAL_EXECUTOR_URL": "https://nutricionistaalmeidavh-spec-teste--blindora-executor.us-east.modal.run/"
+      }
+    }
+  }
+}

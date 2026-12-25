@@ -51,7 +51,7 @@ export function start(){
   }catch{if(!res.headersSent)res.writeHead(500);res.end("Erro interno");}
  });
  const timer=setInterval(()=>deliverDigests(env).catch(()=>console.error("Falha na rotina de e-mail")),600000);timer.unref();server.on("close",()=>clearInterval(timer));
- server.listen(port,"127.0.0.1",()=>console.log("FluxOpen Workspace:",origin.origin+"/saas"));
+ server.listen(port,"127.0.0.1",()=>console.log("Blindora:",origin.origin+"/saas"));
  return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)start();

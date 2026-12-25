@@ -1,8 +1,19 @@
-# FluxOpen · Painel de auditoria web
+# Blindora · Segurança de sites e código
 
 Painel **mobile-first, gratuito, open source e self-hosted** para testes de segurança autorizados em sites e APIs. Um cadastro de alvo, um disparo de auditoria, um resultado centralizado por scanner, com exportação JSON e HTML.
 
 [Blindora Local para Windows](desktop/README.md) permite revisar pastas e importar relatórios offline, sem Docker. [Baixar instalador ou versão portátil](https://github.com/nutricionistaalmeidavh-spec/fluxopen/releases/tag/blindora-local-v1.0.0).
+
+> O projeto nasceu como FluxOpen. Nomes técnicos antigos (`fluxopen-security`, `FLUXOPEN_*`) foram mantidos para não quebrar instalações existentes.
+
+## O que dá para usar
+
+- **Painel do cliente (`/saas`)**: cadastro, projetos, auditoria web com domínio verificado, achados com versão de correção, incidentes, equipe, plano e assistente de IA.
+- **Executor privado no Modal** (`executor/`): cada auditoria roda em um container descartável, fora do GitHub Actions público.
+- **Analisador de código** (`scanner/local_code_runner.py`): Opengrep com regras próprias (MIT), Gitleaks, OSV-Scanner e Trivy.
+- **Blindora Local** (`desktop/`): revisão de pastas no Windows, sem internet.
+
+Como ligar em produção: [docs/SERVICO_GERENCIADO.md](docs/SERVICO_GERENCIADO.md).
 
 ## Módulos incluídos
 
@@ -107,4 +118,4 @@ Implementação do painel e integração de execução concluídas no código. A
 
 ## Licença
 
-MIT para o código de integração FluxOpen. As ferramentas de terceiros mantêm suas próprias licenças.
+MIT para o código de integração Blindora. As ferramentas de terceiros mantêm suas próprias licenças.

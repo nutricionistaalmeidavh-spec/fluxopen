@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Blindora Local" Manufacturer="Blindora" Version="1.0.0"
+  <Package Name="Blindora Local" Manufacturer="Blindora" Version="1.1.0"
            UpgradeCode="4E08F0F3-8036-4E51-AC53-5A67FF434326" Scope="perUser" Language="1046">
     <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais recente da Blindora instalada." />
     <MediaTemplate EmbedCab="yes" />

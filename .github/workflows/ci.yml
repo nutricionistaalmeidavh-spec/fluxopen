@@ -1,4 +1,4 @@
-name: FluxOpen · Verificação
+name: Blindora · Verificação
 on:
   pull_request:
   push:
@@ -10,8 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Dependências de teste
-        run: python3 -m pip install -r app/requirements.txt
+        run: python3 -m pip install -r app/requirements.txt cryptography
       - name: Testes de autorização e assinatura
         run: python3 -m unittest discover -s tests -v
       - name: Sintaxe JavaScript do painel
@@ -37,9 +40,9 @@ jobs:
         run: |
           node --test tests/test_panel_compile.mjs
       - name: SaaS tenant isolation
-        run: node --test tests/test_saas_foundation.mjs tests/test_saas_security.mjs
+        run: node --test tests/test_saas_foundation.mjs tests/test_saas_security.mjs tests/test_managed_service.mjs
       - name: Compilação de Python
-        run: python3 -m compileall -q security.py app scanner
+        run: python3 -m compileall -q security.py app scanner executor ops
   scanner_smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,3 +70,26 @@ jobs:
           npx playwright install --with-deps chromium
       - name: E2E mobile real do painel e do relatório HTML
         run: node --test tests/test_browser_e2e.mjs
+
+  desktop_windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar aplicativo e instalador
+        working-directory: desktop
+        shell: powershell
+        run: |
+          dotnet tool install wix --version 4.0.6 --tool-path .\tools --allow-roll-forward
+          .\build.ps1 -Wix .\tools\wix.exe
+      - name: Testar regras, relatório e janela
+        working-directory: desktop
+        shell: powershell
+        run: .\test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blindora-local-windows
+          path: |
+            desktop/out/Blindora.exe
+            desktop/out/*.msi
+          if-no-files-found: error
