@@ -28,7 +28,7 @@ IMAGES = {
 TIMEOUTS = {"zap": 360, "nuclei": 300, "subfinder": 120, "httpx": 90,
             "katana": 180, "ffuf": 150, "feroxbuster": 180,
             "sqlmap": 240, "testssl": 360, "nikto": 210}
-NATIVE_TIMEOUTS = {"nuclei": 900}
+NATIVE_TIMEOUTS = {"nuclei": 900, "testssl": 900}
 # Without explicit templates Nuclei exits immediately and used to look like a clean result.
 NUCLEI_FOLDERS = ("http/exposures", "http/misconfiguration", "http/takeovers", "http/cves/2025", "http/cves/2026")
 NUCLEI_REPOSITORY = "https://github.com/projectdiscovery/nuclei-templates.git"

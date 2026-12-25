@@ -11,7 +11,7 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 ## Ligar em um ambiente
 1. Faça backup do D1 e aplique `cloudflare/saas-schema.sql`. A migração é aditiva: a única remoção é o gatilho que recusava eventos ao atingir 20 mil.
 2. Publique o executor: `modal deploy -m executor.modal_app --env Teste`.
-3. Publique o Worker: `npx wrangler deploy --env homologacao` (ou `--env producao`), ou use o workflow **Blindora · Publicar painel**, que precisa do secret `CLOUDFLARE_API_TOKEN` no GitHub.
+3. O Worker é publicado pela própria Cloudflare (Workers Builds) a cada merge na `main`, em homologação e em produção: roda os testes, aplica a migração e publica. O workflow **Blindora · Publicar painel** é uma alternativa manual e precisa do secret `CLOUDFLARE_API_TOKEN`.
 4. Confira `/health`: `executor_configured` e `assistant_configured` devem ser `true`.
 
 | Variável | Para quê |
