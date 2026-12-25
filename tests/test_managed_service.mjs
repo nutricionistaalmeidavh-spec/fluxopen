@@ -189,3 +189,7 @@ test("assistente só lê o projeto aberto, propõe auditoria sem executar e resp
  env.AI.run=async()=>{throw Error("fora")};assert.equal((await ask(b,other.pid)).status,502);
  assert.equal((await api(env,"plan","GET",undefined,b)).j.usage.aiToday,0);
 });
+test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
+ const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
+ for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
+});

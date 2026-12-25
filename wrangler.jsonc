@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-08",
   // Variáveis e secrets criados no painel da Cloudflare são preservados.
   "keep_vars": true,
+  "workers_dev": true,
+  "preview_urls": false,
   "env": {
     "homologacao": {
       "name": "blindora-homologacao",

@@ -110,7 +110,7 @@ async function dnsProof(env,host,challenge){
   const resolver=new URL(env.SAAS_DNS_RESOLVER||"https://cloudflare-dns.com/dns-query");
   if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
   resolver.searchParams.set("name",name);resolver.searchParams.set("type","TXT");
-  const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"error",signal:AbortSignal.timeout(5000)});
+  const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"manual",signal:AbortSignal.timeout(5000)});
   if(!res.ok)fail(502,"Falha na resolução DNS");
   const payload=await res.json();values=(Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===16).map(a=>String(a.data).replace(/"\s*"/g,"").replace(/^"|"$/g,""));
  }

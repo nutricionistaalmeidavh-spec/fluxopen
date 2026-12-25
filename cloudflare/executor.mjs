@@ -52,7 +52,7 @@ export async function dispatchAudit(env,{id,url,tools,mode,origin,kind},fetcher=
  try{
   const payload=b64(enc.encode(JSON.stringify({id,url,tools,mode,origin,token,issued:t,expires:t+600})));
   const signature=b64(await crypto.subtle.sign({name:"Ed25519"},(await keys(env)).key,enc.encode(payload)));
-  const res=await fetcher(target,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({payload,signature}),redirect:"error",signal:AbortSignal.timeout(45000)});
+  const res=await fetcher(target,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({payload,signature}),redirect:"manual",signal:AbortSignal.timeout(45000)});
   if(!res.ok){
    let detail="";try{detail=String((await res.json()).detail||"").slice(0,150)}catch{}
    throw Error("HTTP "+res.status+(detail?" · "+detail:""));

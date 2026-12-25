@@ -10,7 +10,7 @@ async function send(env,message){
  if(!mailEnabled(env))throw Error("Mail disabled");
  const u=new URL(env.SAAS_MAIL_RELAY);
  if(u.username||u.password||u.hash||u.search||!(u.protocol==="https:"||(env.SAAS_LOCAL_RUNTIME==="1"&&u.protocol==="http:"&&u.hostname==="127.0.0.1")))throw Error("Invalid mail relay");
- const res=await fetch(u,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.SAAS_MAIL_SECRET},body:JSON.stringify(message),redirect:"error",signal:AbortSignal.timeout(10000)});
+ const res=await fetch(u,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.SAAS_MAIL_SECRET},body:JSON.stringify(message),redirect:"manual",signal:AbortSignal.timeout(10000)});
  if(!res.ok)throw Error("Mail delivery rejected");
 }
 async function permit(env,key,max){
