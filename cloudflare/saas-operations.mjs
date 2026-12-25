@@ -62,7 +62,7 @@ export async function overview(env,user){
 }
 export async function planView(env,w){
  const p=await q(env,"SELECT plan,updated FROM saas_commercial_plans WHERE workspace_id=?",w).first();
- return {plan:p?.plan||"core",updated:p?.updated||null,billingRequired:false,description:"Core gratuito; planos comerciais opcionais, sem restrições automáticas de recursos."};
+ return {plan:p?.plan||"core",updated:p?.updated||null,billingRequired:false,description:"Inventário, importação, incidentes e coletores são gratuitos. Os planos definem apenas auditorias web automáticas e uso do assistente."};
 }
 export async function setPlan(env,b){
  if(!plans.has(b.plan)||!(/^[a-f0-9-]{36}$/).test(b.workspaceId||""))fail(422,"Plano ou organização inválidos");

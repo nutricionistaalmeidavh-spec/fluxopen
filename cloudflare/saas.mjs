@@ -2,6 +2,13 @@ import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryReque
 import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
+import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
+import {PLANS,entitlement,planUsage,billingEnabled,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
+import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
+import {assistant} from "./saas-ai.mjs";
+import {executorUrl} from "./executor.mjs";
+import {termsPage,privacyPage} from "./legal.mjs";
+export {termsPage,privacyPage};
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
@@ -34,7 +41,7 @@ async function auth(req,env,write){
  if(!/^[a-f0-9]{64}$/.test(token||""))fail(401,"Faça login");
  const row=await db(env,"SELECT u.id,u.workspace_id,u.role,s.csrf FROM saas_sessions s JOIN saas_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?",await digest(token),now()).first();
  if(!row)fail(401,"Sessão inválida");
- if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer"&&!["/api/saas/logout","/api/saas/email/verify/request","/api/saas/email/verify/confirm","/api/saas/email/preferences"].includes(new URL(req.url).pathname))fail(403,"Somente leitura");}
+ if(write){origin(req);if(!equal(row.csrf,req.headers.get("x-csrf-token")))fail(403,"CSRF inválido");if(row.role==="viewer"&&!["/api/saas/logout","/api/saas/password","/api/saas/email/verify/request","/api/saas/email/verify/confirm","/api/saas/email/preferences"].includes(new URL(req.url).pathname))fail(403,"Somente leitura");}
  return row;
 }
 async function project(env,user,pid){
@@ -64,9 +71,12 @@ async function login(req,env){
  const calculated=await passwordHash(password,u?.salt||"0".repeat(64));
  if(!u||!equal(calculated,u.password_hash))fail(401,"Credenciais inválidas");
  await db(env,"DELETE FROM saas_login_failures WHERE bucket=?",bucket).run();
+ return openSession(env,u.id);
+}
+async function openSession(env,userId,status=200){
  const token=random(),csrf=random();
- await db(env,"INSERT INTO saas_sessions(token_hash,user_id,csrf,expires) VALUES (?,?,?,?)",await digest(token),u.id,csrf,now()+43200).run();
- return json({csrf},200,{"Set-Cookie":"fluxopen_saas="+token+"; HttpOnly; Secure; SameSite=Strict; Path=/api/saas; Max-Age=43200"});
+ await db(env,"INSERT INTO saas_sessions(token_hash,user_id,csrf,expires) VALUES (?,?,?,?)",await digest(token),userId,csrf,now()+43200).run();
+ return json({csrf},status,{"Set-Cookie":"fluxopen_saas="+token+"; HttpOnly; Secure; SameSite=Strict; Path=/api/saas; Max-Age=43200"});
 }
 async function batch(env,statements){if(typeof env.DB.batch==="function")return env.DB.batch(statements);for(const s of statements)await s.run();}
 async function authorization(env,user,pid,b){
@@ -85,25 +95,37 @@ async function authorization(env,user,pid,b){
  if(b.action!=="verify")fail(422,"Ação inválida");
  const proof=await db(env,"SELECT challenge,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,b.assetId).first();
  if(!proof||proof.expires<=now())fail(422,"Desafio expirado");
- let values;
- if(typeof env.SAAS_RESOLVE_TXT==="function")values=await env.SAAS_RESOLVE_TXT(name);
- else {
-  // Operator-configured DNS resolver only; no fetch to a customer-supplied host.
-  if(!env.SAAS_DNS_RESOLVER)fail(503,"Configure um resolvedor DNS");
-  const resolver=new URL(env.SAAS_DNS_RESOLVER);
-  if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
-  resolver.searchParams.set("name",name);resolver.searchParams.set("type","TXT");
-  const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"error",signal:AbortSignal.timeout(5000)});
-  if(!res.ok)fail(502,"Falha na resolução DNS");
-  const payload=await res.json();values=(Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===16).map(a=>String(a.data).replace(/^"|"$/g,""));
- }
- if(!Array.isArray(values)||!values.includes(proof.challenge))fail(422,"Registro TXT não encontrado");
+ if(!await dnsProof(env,host,proof.challenge))fail(422,"Registro TXT não encontrado");
  const expires=now()+7*86400;
  const saved=await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),expires,user.workspace_id,pid,b.assetId,proof.challenge).run();
  if(Number(saved.meta?.changes)!==1)fail(409,"Desafio alterado; tente novamente");
  return json({verified:true,validUntil:expires,note:"Prova de controle DNS; não substitui autorização legal."});
 }
-async function createReport(env,user,pid,b){
+async function dnsProof(env,host,challenge){
+ const name="_fluxopen-verification."+host;
+ let values;
+ if(typeof env.SAAS_RESOLVE_TXT==="function")values=await env.SAAS_RESOLVE_TXT(name);
+ else {
+  // Operator-configured DNS resolver only; no fetch to a customer-supplied host.
+  const resolver=new URL(env.SAAS_DNS_RESOLVER||"https://cloudflare-dns.com/dns-query");
+  if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
+  resolver.searchParams.set("name",name);resolver.searchParams.set("type","TXT");
+  const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!res.ok)fail(502,"Falha na resolução DNS");
+  const payload=await res.json();values=(Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===16).map(a=>String(a.data).replace(/"\s*"/g,"").replace(/^"|"$/g,""));
+ }
+ return Array.isArray(values)&&values.includes(challenge);
+}
+/** Before every managed audit: proof still valid, or the same TXT record is still published. */
+async function ensureDomain(env,user,pid,asset){
+ const proof=await db(env,"SELECT challenge,verified_at,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).first();
+ if(!proof?.verified_at)fail(403,"Verifique o domínio antes de auditar: gere o TXT, publique no DNS e clique em Verificar");
+ if(proof.expires>now())return;
+ if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"A verificação do domínio venceu e o registro TXT não está mais publicado");
+ await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
+}
+export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});
+export async function createReport(env,user,pid,b){
  const assetId=b.assetId||null,commit=b.commitSha||"";
  if(commit&&!/^[a-f0-9]{40,64}$/.test(commit))fail(422,"Commit inválido");
  if(assetId&&!await db(env,"SELECT id FROM saas_assets WHERE workspace_id=? AND project_id=? AND id=?",user.workspace_id,pid,assetId).first())fail(404,"Ativo não encontrado");
@@ -117,29 +139,38 @@ async function createReport(env,user,pid,b){
  await db(env,"INSERT INTO saas_reports(workspace_id,project_id,id,asset_id,commit_sha,modules,provenance,created,created_by) VALUES (?,?,?,?,?,?,?,?,?)",user.workspace_id,pid,rid,assetId,commit,JSON.stringify(modules),provenance,now(),user.id).run();
  return json({id:rid,provenance},201);
 }
-const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap"]);
-async function ingest(env,user,pid,b){
+const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","blindora"]);
+// Reports exported by Blindora Local 1.0.0 used Portuguese levels and Windows paths.
+const legacyLevel={Alta:"high",Revisar:"medium"};
+function compatible(f){return f?.tool==="Blindora"&&typeof f.location==="string"?{...f,tool:"blindora",severity:legacyLevel[f.severity]||f.severity,location:f.location.replace(/\\/g,"/")}:f}
+const optional=(v,n)=>typeof v==="string"&&v.trim()?bounded(v,n):null;
+export async function ingest(env,user,pid,b){
  if(!Array.isArray(b.findings)||b.findings.length>(b.reportId?40:100))fail(422,"Limite de achados excedido");
  const report=b.reportId?await db(env,"SELECT id,asset_id FROM saas_reports WHERE workspace_id=? AND project_id=? AND id=?",user.workspace_id,pid,b.reportId).first():null;
  if(b.reportId&&!report)fail(404,"Relatório não encontrado");
  const rows=[];
- for(const f of b.findings){
+ for(const raw of b.findings){
+  const f=compatible(raw);
   if(!f||!tools.has(f.tool)||!["info","low","medium","high","critical","warning"].includes(f.severity))fail(422,"Achado inválido");
   const rule=bounded(f.ruleId,120),location=bounded(f.location,300),title=bounded(f.title,180);
   // Accept only sanitized relative paths or sanitized web URLs. Never accept raw evidence/payload fields.
   if(/[?#]/.test(location)||/\b(?:token|secret|password)=/i.test(location)||location.includes(".."))fail(422,"Localização não sanitizada");
   if(/^https?:/i.test(location)){let u;try{u=new URL(location)}catch{fail(422,"URL inválida")}if(u.username||u.password)fail(422,"Credenciais proibidas");}
   else if(location.startsWith("/")||location.includes("\\")||location.includes(":"))fail(422,"Use caminho relativo");
-  const key=await digest(JSON.stringify([f.tool,rule,location,report?.asset_id||""]));
+  const pack=optional(f.package,120),installed=optional(f.installed,60),fixed=optional(f.fixed,120);
+  if(f.line!==undefined&&f.line!==null&&(!Number.isSafeInteger(f.line)||f.line<1))fail(422,"Linha inválida");
+  // The same advisory can affect two packages of one lockfile.
+  const key=await digest(JSON.stringify([f.tool,rule,location,report?.asset_id||"",...(pack?[pack]:[])]));
   const args=[user.workspace_id,pid,key,f.tool,rule,location,f.severity,title,now(),now()];
   const update=" ON CONFLICT(workspace_id,project_id,id) DO UPDATE SET last_seen=excluded.last_seen,occurrences=occurrences+1,severity=excluded.severity,title=excluded.title,status=CASE WHEN status='resolved_manual' THEN 'open' ELSE status END";
   if(report){
    rows.push(db(env,"INSERT INTO saas_findings(workspace_id,project_id,id,tool,rule_id,location,severity,title,first_seen,last_seen) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM saas_observations WHERE workspace_id=? AND project_id=? AND finding_id=? AND report_id=?)"+update,...args,user.workspace_id,pid,key,report.id));
    rows.push(db(env,"INSERT INTO saas_observations(workspace_id,project_id,finding_id,report_id,seen) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",user.workspace_id,pid,key,report.id,now()));
   }else rows.push(db(env,"INSERT INTO saas_findings(workspace_id,project_id,id,tool,rule_id,location,severity,title,first_seen,last_seen) VALUES (?,?,?,?,?,?,?,?,?,?)"+update,...args));
+  if(pack||installed||fixed||f.line)rows.push(db(env,"INSERT INTO saas_finding_details(workspace_id,project_id,finding_id,package,installed,fixed,line) VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,finding_id) DO UPDATE SET package=excluded.package,installed=excluded.installed,fixed=excluded.fixed,line=excluded.line",user.workspace_id,pid,key,pack,installed,fixed,f.line||null));
  }
  if(rows.length)await batch(env,rows);
- return json({accepted:rows.length});
+ return json({accepted:b.findings.length});
 }
 async function runnerUser(req,env){
  const match=(req.headers.get("authorization")||"").match(/^Bearer ([a-f0-9]{64})$/);
@@ -151,6 +182,12 @@ export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
+  if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
+  if(path==="signup"&&method==="POST"){
+   origin(req);const b=await body(req);
+   return openSession(env,await signup(env,req,{email:emailOf(b.email),name:bounded(b.name,100),password:bounded(b.password,128),terms:b.terms}),201);
+  }
+  if(path==="subscription/webhook"&&method==="POST")return json(await billingWebhook(env,req,body));
   if(path==="security/events"&&method==="POST")return json(await agentEvents(req,env,body));
   if(path==="runner/report"&&method==="POST"){
    const user=await runnerUser(req,env),b=await body(req);
@@ -231,7 +268,12 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="email/verify/confirm"&&method==="POST")return json(await verifyConfirm(env,user,await body(req)));
   if(path==="billing"&&method==="GET")return json(await billingView(env,user.workspace_id));
   if(path==="overview"&&method==="GET")return json(await overview(env,user));
-  if(path==="plan"&&method==="GET")return json(await planView(env,user.workspace_id));
+  if(path==="plan"&&method==="GET")return json({...await planView(env,user.workspace_id),limits:await entitlement(env,user.workspace_id),usage:await planUsage(env,user.workspace_id)});
+  if(path==="subscription"&&method==="POST")return json(await checkout(env,user,await body(req)));
+  if(path==="subscription"&&method==="DELETE")return json(await cancelSubscription(env,user));
+  if(path==="password"&&method==="POST")return json(await changePassword(env,user,await body(req)));
+  if(path==="export"&&method==="GET")return json(await exportData(env,user),200,{"Content-Disposition":'attachment; filename="blindora-dados.json"'});
+  if(path==="organization"&&method==="DELETE")return json(await removeOrganization(env,user,await body(req),cancelSubscription),200,{"Set-Cookie":"fluxopen_saas=; HttpOnly; Secure; SameSite=Strict; Path=/api/saas; Max-Age=0"});
   if(path==="session"&&method==="GET")return json({csrf:user.csrf,role:user.role,workspaceId:user.workspace_id});
   if(path==="logout"&&method==="POST"){
    const token=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("fluxopen_saas=")).slice(14);
@@ -240,6 +282,7 @@ export async function handleSaas(req,env,adminAuth){
   }
   if(path==="members"){
    if(method==="GET")return json((await db(env,"SELECT id,email,role,created FROM saas_users WHERE workspace_id=? ORDER BY created LIMIT 100",user.workspace_id).all()).results);
+   if(method==="DELETE")return json(await removeMember(env,user,(await body(req)).id));
    if(method==="POST"){if(user.role!=="owner")fail(403,"Apenas responsável");
     const b=await body(req),email=emailOf(b.email),password=bounded(b.password,128);
     if(password.length<16||!["member","viewer"].includes(b.role))fail(422,"Senha ou perfil inválido");
@@ -259,6 +302,22 @@ export async function handleSaas(req,env,adminAuth){
    if(method==="GET")return json(iid?await incidentHistory(env,user,pid,iid):await incidentsView(env,user,pid));
    if(method==="PATCH"&&!iid)return json(await changeIncident(env,user,pid,await body(req)));
    fail(404,"Rota não encontrada");
+  }
+  const scan=path.match(/^projects\/([a-f0-9-]{36})\/scans(?:\/([a-f0-9]{32})(\.html)?)?$/);
+  if(scan){
+   const [,pid,sid,html]=scan;await project(env,user,pid);
+   if(!sid&&method==="GET")return json(await listScans(env,user,pid));
+   if(!sid&&method==="POST")return json(await startScan(env,user,pid,await body(req),{origin:new URL(req.url).origin,ensureDomain}),201);
+   if(sid&&method==="GET"){
+    const r=await scanReport(env,user,pid,sid,html?"html":"json");
+    if(!html)return json(r.report);
+    return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
+   }
+  }
+  const extra=path.match(/^projects\/([a-f0-9-]{36})\/(schedule|assistant)$/);
+  if(extra&&method==="POST"){
+   const [,pid,what]=extra;await project(env,user,pid);
+   return json(what==="schedule"?await setSchedule(env,user,pid,await body(req)):await assistant(env,user,pid,await body(req)));
   }
   const comparison=path.match(/^projects\/([a-f0-9-]{36})\/reports\/compare$/);
   if(comparison&&method==="GET"){
@@ -280,6 +339,7 @@ export async function handleSaas(req,env,adminAuth){
   if(!match)fail(404,"Rota não encontrada");
   const [,pid,section,fid]=match,p=await project(env,user,pid);
   if(!section&&method==="GET")return json(p);
+  if(!section&&method==="DELETE")return json(await removeProject(env,user,p,await body(req)));
   if(section==="security"&&!fid){
    if(method==="GET")return json(await securityView(env,user,pid));
    if(method==="POST")return json(await enrollAgent(env,user,pid,await body(req)),201);
@@ -303,7 +363,7 @@ export async function handleSaas(req,env,adminAuth){
    return json({connections,events});
   }
   if(section==="assets"&&!fid){
-   if(method==="GET")return json((await db(env,"SELECT id,kind,environment,locator,created FROM saas_assets WHERE workspace_id=? AND project_id=? LIMIT 500",user.workspace_id,pid).all()).results);
+   if(method==="GET")return json((await db(env,"SELECT a.id,a.kind,a.environment,a.locator,a.created,z.verified_at,z.expires AS proof_expires FROM saas_assets a LEFT JOIN saas_authorizations z ON z.workspace_id=a.workspace_id AND z.project_id=a.project_id AND z.asset_id=a.id WHERE a.workspace_id=? AND a.project_id=? LIMIT 500",user.workspace_id,pid).all()).results);
    if(method==="POST"){const b=await body(req),kind=b.kind,environment=b.environment;let locator=bounded(b.locator,300);
     if(!["development","staging","production"].includes(environment))fail(422,"Ambiente inválido");
     if(kind==="repository"){if(!/^[\w.-]+\/[\w.-]+$/.test(locator)||locator.includes(".."))fail(422,"Informe owner/repo");locator=locator.toLowerCase();}
@@ -314,10 +374,10 @@ export async function handleSaas(req,env,adminAuth){
     const a=await db(env,"SELECT id,kind,environment,locator FROM saas_assets WHERE workspace_id=? AND project_id=? AND kind=? AND environment=? AND locator=?",user.workspace_id,pid,kind,environment,locator).first();return json(a,201);}
   }
   if(section==="findings"){
-   if(!fid&&method==="GET")return json((await db(env,"SELECT id,tool,rule_id,location,severity,title,status,first_seen,last_seen,occurrences FROM saas_findings WHERE workspace_id=? AND project_id=? ORDER BY last_seen DESC LIMIT 500",user.workspace_id,pid).all()).results);
+   if(!fid&&method==="GET")return json((await db(env,"SELECT f.id,f.tool,f.rule_id,f.location,f.severity,f.title,f.status,f.first_seen,f.last_seen,f.occurrences,d.package,d.installed,d.fixed,d.line FROM saas_findings f LEFT JOIN saas_finding_details d ON d.workspace_id=f.workspace_id AND d.project_id=f.project_id AND d.finding_id=f.id WHERE f.workspace_id=? AND f.project_id=? ORDER BY (f.status IN ('accepted_risk','resolved_manual')),CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'warning' THEN 4 ELSE 5 END,f.last_seen DESC LIMIT 500",user.workspace_id,pid).all()).results);
    if(!fid&&method==="POST")return await ingest(env,user,pid,await body(req));
    if(fid&&method==="GET"){
-    const item=await db(env,"SELECT * FROM saas_findings WHERE workspace_id=? AND project_id=? AND id=?",user.workspace_id,pid,fid).first();
+    const item=await db(env,"SELECT f.*,d.package,d.installed,d.fixed,d.line FROM saas_findings f LEFT JOIN saas_finding_details d ON d.workspace_id=f.workspace_id AND d.project_id=f.project_id AND d.finding_id=f.id WHERE f.workspace_id=? AND f.project_id=? AND f.id=?",user.workspace_id,pid,fid).first();
     if(!item)fail(404,"Achado não encontrado");
     const observations=(await db(env,"SELECT report_id,seen FROM saas_observations WHERE workspace_id=? AND project_id=? AND finding_id=? ORDER BY seen DESC LIMIT 100",user.workspace_id,pid,fid).all()).results;
     const history=(await db(env,"SELECT actor_id,status,created FROM saas_finding_history WHERE workspace_id=? AND project_id=? AND finding_id=? ORDER BY created DESC LIMIT 100",user.workspace_id,pid,fid).all()).results;

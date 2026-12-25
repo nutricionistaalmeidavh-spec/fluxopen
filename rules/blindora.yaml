@@ -1,0 +1,147 @@
+# Regras próprias da Blindora para Opengrep. Licença MIT (ver LICENSE).
+# As mensagens são fixas de propósito: nunca interpolam trechos do código auditado.
+rules:
+  - id: blindora-js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Código executado a partir de texto (eval ou Function). Troque por JSON.parse ou por uma lista de ações permitidas."
+    pattern-either:
+      - patterns: [{pattern: "eval($X)"}, {pattern-not: 'eval("...")'}]
+      - patterns: [{pattern: "new Function(..., $X)"}, {pattern-not: 'new Function(..., "...")'}]
+  - id: blindora-js-comando-montado
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Comando do sistema montado com variáveis. Use execFile ou spawn com lista de argumentos."
+    pattern-either:
+      - pattern: "exec($A + $B, ...)"
+      - pattern: "execSync($A + $B, ...)"
+      - pattern: "$C.exec($A + $B, ...)"
+      - pattern: "$C.execSync($A + $B, ...)"
+      - pattern: "exec(`...${$X}...`, ...)"
+      - pattern: "execSync(`...${$X}...`, ...)"
+      - pattern: "$C.execSync(`...${$X}...`, ...)"
+  - id: blindora-js-sql-montado
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Consulta SQL montada com variáveis: risco de injeção. Use parâmetros (? ou $1) no lugar da concatenação."
+    patterns:
+      - pattern-either:
+          - pattern: "$DB.$M(`...${$X}...`, ...)"
+          - pattern: "$DB.$M($S + $X, ...)"
+      - metavariable-regex: {metavariable: $M, regex: "^(query|execute|raw|prepare|queryRawUnsafe|executeRawUnsafe)$"}
+  - id: blindora-js-html-direto
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "HTML inserido direto na página: risco de XSS se vier do usuário. Use textContent ou limpe com DOMPurify."
+    pattern-either:
+      - patterns: [{pattern: "$E.innerHTML = $X"}, {pattern-not: '$E.innerHTML = "..."'}]
+      - patterns: [{pattern: "document.write($X)"}, {pattern-not: 'document.write("...")'}]
+  - id: blindora-js-resposta-com-entrada
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Dado da requisição devolvido como HTML: risco de XSS. Escape o conteúdo ou responda em JSON."
+    pattern-either:
+      - pattern: "$RES.send(<... $REQ.query ...>)"
+      - pattern: "$RES.send(<... $REQ.params ...>)"
+      - pattern: "$RES.send(<... $REQ.body ...>)"
+  - id: blindora-js-tls-desligado
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Verificação de certificado HTTPS desligada. Remova rejectUnauthorized: false."
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"'
+  - id: blindora-js-cors-aberto
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "CORS liberado para qualquer site. Informe somente as origens que precisam de acesso."
+    pattern-either:
+      - pattern: 'cors({..., origin: "*", ...})'
+      - pattern: '$RES.setHeader("Access-Control-Allow-Origin", "*")'
+      - pattern: '$RES.header("Access-Control-Allow-Origin", "*")'
+  - id: blindora-js-hash-fraco
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "MD5 ou SHA-1 não servem para senha ou assinatura. Use bcrypt, scrypt, argon2 ou SHA-256 conforme o caso."
+    pattern-either:
+      - pattern: '$C.createHash("md5")'
+      - pattern: '$C.createHash("sha1")'
+  - id: blindora-js-electron-inseguro
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Janela Electron com proteção desligada. Use contextIsolation: true, nodeIntegration: false e webSecurity ativo."
+    pattern-either:
+      - pattern: "{..., nodeIntegration: true, ...}"
+      - pattern: "{..., contextIsolation: false, ...}"
+      - pattern: "{..., webSecurity: false, ...}"
+  - id: blindora-js-aleatorio-previsivel
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Math.random gera valores previsíveis. Para token, senha ou código use crypto.randomUUID ou crypto.randomBytes."
+    patterns:
+      - pattern-either:
+          - pattern: "const $N = <... Math.random() ...>"
+          - pattern: "let $N = <... Math.random() ...>"
+      - metavariable-regex: {metavariable: $N, regex: "(?i).*(token|senha|password|secret|otp|codigo|code|salt).*"}
+  - id: blindora-py-eval
+    languages: [python]
+    severity: ERROR
+    message: "Código executado a partir de texto (eval ou exec). Use ast.literal_eval ou uma lista de ações permitidas."
+    pattern-either:
+      - patterns: [{pattern: "eval($X, ...)"}, {pattern-not: 'eval("...", ...)'}]
+      - patterns: [{pattern: "exec($X, ...)"}, {pattern-not: 'exec("...", ...)'}]
+  - id: blindora-py-shell
+    languages: [python]
+    severity: ERROR
+    message: "Comando executado pelo shell. Use lista de argumentos e shell=False."
+    pattern-either:
+      - patterns:
+          - pattern: "subprocess.$F($X, ..., shell=True, ...)"
+          - pattern-not: 'subprocess.$F("...", ..., shell=True, ...)'
+      - patterns: [{pattern: "os.system($X)"}, {pattern-not: 'os.system("...")'}]
+  - id: blindora-py-sql-montado
+    languages: [python]
+    severity: ERROR
+    message: "Consulta SQL montada com variáveis: risco de injeção. Passe os valores como parâmetros do execute."
+    pattern-either:
+      - pattern: '$C.execute(f"...{$X}...", ...)'
+      - pattern: '$C.execute("..." % $X, ...)'
+      - pattern: '$C.execute("..." + $X, ...)'
+      - pattern: '$C.execute("...".format(...), ...)'
+  - id: blindora-py-desserializacao
+    languages: [python]
+    severity: ERROR
+    message: "Leitura insegura de dados: pickle ou yaml.load podem executar código. Use JSON ou yaml.safe_load."
+    pattern-either:
+      - pattern: "pickle.loads(...)"
+      - pattern: "pickle.load(...)"
+      - patterns: [{pattern: "yaml.load(...)"}, {pattern-not: "yaml.load(..., Loader=yaml.SafeLoader)"}]
+  - id: blindora-py-tls-desligado
+    languages: [python]
+    severity: ERROR
+    message: "Verificação de certificado HTTPS desligada. Remova verify=False."
+    pattern-either:
+      - pattern: "requests.$F(..., verify=False, ...)"
+      - pattern: "httpx.$F(..., verify=False, ...)"
+      - pattern: "ssl._create_unverified_context(...)"
+  - id: blindora-py-debug
+    languages: [python]
+    severity: WARNING
+    message: "Modo debug ligado no servidor. Em produção ele expõe código e permite executar comandos."
+    pattern: "$APP.run(..., debug=True, ...)"
+  - id: blindora-php-comando
+    languages: [php]
+    severity: ERROR
+    message: "Comando do sistema com variável. Valide a entrada e use escapeshellarg."
+    pattern-either:
+      - patterns: [{pattern: "system($X)"}, {pattern-not: 'system("...")'}]
+      - patterns: [{pattern: "shell_exec($X)"}, {pattern-not: 'shell_exec("...")'}]
+      - patterns: [{pattern: "passthru($X)"}, {pattern-not: 'passthru("...")'}]
+  - id: blindora-php-saida-direta
+    languages: [php]
+    severity: WARNING
+    message: "Dado da requisição impresso direto na página: risco de XSS. Use htmlspecialchars."
+    pattern-either:
+      - pattern: "echo $_GET[$X];"
+      - pattern: "echo $_POST[$X];"
+      - pattern: "echo $_REQUEST[$X];"

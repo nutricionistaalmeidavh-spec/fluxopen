@@ -136,10 +136,28 @@ CREATE INDEX IF NOT EXISTS saas_security_recent ON saas_security_events(workspac
 CREATE TRIGGER IF NOT EXISTS saas_security_agent_cap BEFORE INSERT ON saas_security_agents
 WHEN (SELECT COUNT(*) FROM saas_security_agents WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=100
 BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
-CREATE TRIGGER IF NOT EXISTS saas_security_event_cap BEFORE INSERT ON saas_security_events
-WHEN (SELECT COUNT(*) FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id)>=20000
-AND NOT EXISTS(SELECT 1 FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id AND agent_id=NEW.agent_id AND event_id=NEW.event_id)
-BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
+-- Retention instead of refusal: a full history must never block a new critical signal.
+-- The counter avoids counting the whole history on every insert.
+DROP TRIGGER IF EXISTS saas_security_event_cap;
+CREATE TABLE IF NOT EXISTS saas_event_counters (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id,project_id)
+);
+INSERT INTO saas_event_counters(workspace_id,project_id,n)
+SELECT workspace_id,project_id,COUNT(*) FROM saas_security_events WHERE 1 GROUP BY workspace_id,project_id
+ON CONFLICT(workspace_id,project_id) DO UPDATE SET n=excluded.n;
+CREATE TRIGGER IF NOT EXISTS saas_event_removed AFTER DELETE ON saas_security_events
+BEGIN UPDATE saas_event_counters SET n=n-1 WHERE workspace_id=OLD.workspace_id AND project_id=OLD.project_id; END;
+CREATE TRIGGER IF NOT EXISTS saas_event_added AFTER INSERT ON saas_security_events
+BEGIN
+ INSERT INTO saas_event_counters(workspace_id,project_id,n) VALUES(NEW.workspace_id,NEW.project_id,1)
+ ON CONFLICT(workspace_id,project_id) DO UPDATE SET n=n+1;
+END;
+CREATE TRIGGER IF NOT EXISTS saas_event_retention AFTER UPDATE OF n ON saas_event_counters WHEN NEW.n>20000 AND NEW.n>OLD.n
+BEGIN
+ DELETE FROM saas_security_events WHERE rowid IN (
+  SELECT rowid FROM saas_security_events WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id
+  ORDER BY CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END,received,rowid LIMIT 1000);
+END;
 
 -- P14–P18: incidents, notification inbox, account recovery and optional commercial metadata.
 CREATE TABLE IF NOT EXISTS saas_incidents (
@@ -217,3 +235,47 @@ WHEN (SELECT COUNT(*) FROM saas_billing WHERE workspace_id=NEW.workspace_id)>=10
 BEGIN SELECT RAISE(ABORT,'workspace quota'); END;
 CREATE INDEX IF NOT EXISTS saas_security_events_workspace_received ON saas_security_events(workspace_id,received);
 CREATE INDEX IF NOT EXISTS saas_incident_digest ON saas_incidents(workspace_id,last_seen,status);
+
+-- P20: detalhes para corrigir o achado (pacote, versão corrigida, linha).
+CREATE TABLE IF NOT EXISTS saas_finding_details (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, finding_id TEXT NOT NULL,
+ package TEXT, installed TEXT, fixed TEXT, line INTEGER,
+ PRIMARY KEY(workspace_id,project_id,finding_id),
+ FOREIGN KEY(workspace_id,project_id,finding_id) REFERENCES saas_findings(workspace_id,project_id,id)
+);
+-- P21: auditorias web gerenciadas (executor privado) e agendamentos.
+CREATE TABLE IF NOT EXISTS saas_scans (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL UNIQUE, asset_id TEXT NOT NULL,
+ url TEXT NOT NULL, tools TEXT NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('passive','active')),
+ status TEXT NOT NULL, error TEXT, report TEXT, report_id TEXT, created_by TEXT NOT NULL,
+ created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,id),
+ FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_scans_workspace ON saas_scans(workspace_id,created);
+CREATE INDEX IF NOT EXISTS saas_scans_created ON saas_scans(created);
+CREATE INDEX IF NOT EXISTS saas_scans_status ON saas_scans(status,updated);
+CREATE TABLE IF NOT EXISTS saas_scan_schedules (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+ frequency TEXT NOT NULL CHECK(frequency IN ('daily','weekly')), next_run INTEGER NOT NULL,
+ last_error TEXT, created_by TEXT NOT NULL, PRIMARY KEY(workspace_id,project_id,asset_id),
+ FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_schedules_due ON saas_scan_schedules(next_run);
+CREATE TABLE IF NOT EXISTS executor_keys (
+ id INTEGER PRIMARY KEY CHECK(id=1), public_x TEXT NOT NULL, secret TEXT NOT NULL, iv TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS executor_tokens (
+ scan_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK(kind IN ('saas','admin')), expires INTEGER NOT NULL
+);
+-- P22: assinatura opcional, aceite dos termos e uso do assistente.
+CREATE TABLE IF NOT EXISTS saas_subscriptions (
+ workspace_id TEXT PRIMARY KEY REFERENCES saas_workspaces(id), plan TEXT NOT NULL DEFAULT 'core',
+ plan_until INTEGER NOT NULL DEFAULT 0, pending_plan TEXT, customer_id TEXT, subscription_id TEXT UNIQUE, updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saas_subscription_events (id TEXT PRIMARY KEY, event TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS saas_terms (
+ user_id TEXT NOT NULL REFERENCES saas_users(id), version TEXT NOT NULL, accepted INTEGER NOT NULL, PRIMARY KEY(user_id,version)
+);
+CREATE TABLE IF NOT EXISTS saas_ai_usage (
+ workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id), day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(workspace_id,day)
+);

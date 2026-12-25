@@ -28,6 +28,10 @@ IMAGES = {
 TIMEOUTS = {"zap": 360, "nuclei": 300, "subfinder": 120, "httpx": 90,
             "katana": 180, "ffuf": 150, "feroxbuster": 180,
             "sqlmap": 240, "testssl": 360, "nikto": 210}
+NATIVE_TIMEOUTS = {"nuclei": 900}
+# Without explicit templates Nuclei exits immediately and used to look like a clean result.
+NUCLEI_FOLDERS = ("http/exposures", "http/misconfiguration", "http/takeovers", "http/cves/2025", "http/cves/2026")
+NUCLEI_REPOSITORY = "https://github.com/projectdiscovery/nuclei-templates.git"
 MISC = {"ffuf", "feroxbuster", "sqlmap"}
 
 def command(tool, target, host):
@@ -38,7 +42,8 @@ def command(tool, target, host):
     if tool == "nuclei":
         return ["-u", target, "-jsonl", "-o", "/out/nuclei.jsonl", "-rl", "2",
                 "-c", "1", "-timeout", "8", "-retries", "0", "-ni",
-                "-etags", "dos,stress,fuzz", "-duc", "-severity", "medium,high,critical"]
+                "-etags", "dos,stress,fuzz,intrusive", "-duc", "-severity", "medium,high,critical"] + [
+                    part for folder in NUCLEI_FOLDERS for part in ("-t", "/out/nuclei-templates/" + folder)]
     if tool == "subfinder":
         return ["-d", host, "-silent", "-o", "/out/subfinder.txt"]
     if tool == "httpx":
@@ -80,6 +85,32 @@ def docker_args(tool, root):
     else:
         base += ["-v", str(root) + ":/out"]
     return base + [IMAGES[tool]]
+
+def native_args(tool, target, host, root):
+    """Same arguments without Docker, for isolated single-use containers (Modal executor)."""
+    binaries = {"nuclei": "nuclei", "subfinder": "subfinder", "httpx": "pd-httpx",
+                "katana": "katana", "testssl": "testssl.sh"}
+    prefix = [binaries[tool]] if tool in binaries else []
+    if tool in ("sqlmap", "nikto"):
+        raise ValueError("Scanner indisponível neste executor")
+    args = [item.replace("/out/", str(root) + "/", 1) if item.startswith("/out/") else item
+            for item in command(tool, target, host)]
+    if tool == "nuclei":
+        # Dedicated machine: still gentle on the target, but enough to finish inside the time limit.
+        args[args.index("-rl") + 1], args[args.index("-c") + 1] = "10", "5"
+    return prefix + args
+
+def prepare_templates(root):
+    """Use the copy baked in the executor image, or fetch the public templates once per audit."""
+    target = root / "nuclei-templates"
+    baked = Path("/opt/nuclei-templates")
+    if target.exists():
+        return
+    if baked.is_dir():
+        target.symlink_to(baked)
+        return
+    subprocess.run(["git", "clone", "-q", "--depth", "1", NUCLEI_REPOSITORY, str(target)],
+                   check=True, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def parse_jsonl(path, max_rows=100):
     if not path.exists():
@@ -291,24 +322,29 @@ def excerpt(root, tool, stdout):
             except OSError:
                 pass
     log = (stdout or "")[-2000:]
-    return (("Dados de " + filename + ":\\n" + preview + "\\n") if preview else "") + log
+    return (("Dados de " + filename + ":\n" + preview + "\n") if preview else "") + log
 
-def execute(tool, target, host, root):
+def execute(tool, target, host, root, native=False, env=None):
     began = time.time()
     if tool == "testssl" and urlsplit(target).scheme != "https":
         return dict(tool=tool, status="skipped", seconds=0, excerpt="TLS não se aplica a uma URL HTTP.")
     if tool == "sqlmap" and not urlsplit(target).query:
         return dict(tool=tool, status="skipped", seconds=0,
                     excerpt="Sem parâmetro de query na URL. SQLmap não tentará descobrir formulários ou outras URLs.")
-    command_line = docker_args(tool, root) + command(tool, target, host)
     try:
-        result = subprocess.run(command_line, cwd=ROOT, text=True,
+        if tool == "nuclei":
+            prepare_templates(root)
+        command_line = (native_args(tool, target, host, root) if native
+                        else docker_args(tool, root) + command(tool, target, host))
+        result = subprocess.run(command_line, cwd=root if native else ROOT, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                timeout=TIMEOUTS[tool], check=False, errors="replace")
+                                timeout=NATIVE_TIMEOUTS.get(tool, TIMEOUTS[tool]) if native else TIMEOUTS[tool], check=False, errors="replace")
         log = result.stdout[-60000:]
         (root / (tool + ".log")).write_text(log)
         status = "ok" if result.returncode == 0 else "warning"
         if result.returncode in (125, 126, 127):
+            status = "error"
+        if tool == "nuclei" and re.search(r"no templates provided|Could not run nuclei", log, re.I):
             status = "error"
         # Some scanner wrappers return 0 after printing CLI usage instead of running.
         if tool == "nikto" and re.search(r"(?im)^\s*(?:Usage:|Options:|Invalid option|Unknown option)", log):
@@ -318,7 +354,7 @@ def execute(tool, target, host, root):
             status = "warning"
         metrics = {}
         if tool == "zap":
-            count = re.search(r"(?<!\\w)WARN-NEW:\\s*(\\d+)(?=\\s|$)", log)
+            count = re.search(r"(?<!\w)WARN-NEW:\s*(\d+)(?=\s|$)", log)
             if count:
                 metrics["zap_warnings"] = int(count.group(1))
         return dict(tool=tool, status=status, code=result.returncode,
@@ -326,8 +362,8 @@ def execute(tool, target, host, root):
                     excerpt=excerpt(root, tool, log), **metrics)
     except subprocess.TimeoutExpired:
         return dict(tool=tool, status="error", seconds=round(time.time() - began, 1),
-                    excerpt="Tempo limite atingido; execução interrompida.")
-    except (OSError, ValueError) as exc:
+                    partial=True, excerpt="Tempo limite atingido; execução interrompida. Resultados parciais preservados.")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return dict(tool=tool, status="error", seconds=round(time.time() - began, 1),
                     excerpt="Falha ao iniciar: " + str(exc)[:400])
 
@@ -340,6 +376,40 @@ def report_status(modules):
     if not executed or any(s == "error" for s in states):
         return "completed_with_errors"
     return "completed"
+
+
+def audit(manifest, output, native=False, env=None, resolve=True):
+    """Run every selected tool once and return the normalized report."""
+    from security import normalize_target
+    report = {"id": manifest["id"], "url": manifest["url"], "mode": manifest["mode"],
+              "started": int(time.time()), "ended": None, "status": "running",
+              "modules": [], "findings": []}
+    host = urlsplit(manifest["url"]).hostname
+    try:
+        for tool in manifest["tools"]:
+            # Repeat DNS check to limit stale resolver data before every tool.
+            try:
+                if resolve:
+                    normalize_target(manifest["url"], resolve=True)
+                result = execute(tool, manifest["url"], host, output, native=native, env=env)
+            except ValueError as exc:
+                result = dict(tool=tool, status="error", seconds=0, excerpt=str(exc))
+            if result.pop("partial", False) or result["status"] in ("ok", "warning"):
+                report["findings"].extend(normalize_findings(tool, output))
+                inventory = normalize_inventory(tool, output, host)
+                if inventory:
+                    result["inventory"] = inventory
+            report["modules"].append(result)
+            print(tool + ": " + result["status"], flush=True)
+            (output / "progress.json").write_text(json.dumps(report, ensure_ascii=False))
+    finally:
+        report["ended"] = int(time.time())
+        report["status"] = report_status(report["modules"])
+        observed = len(report["findings"])
+        report["findings"] = report["findings"][:200]
+        report["coverage"] = {"findings_observed": observed, "findings_transmitted": len(report["findings"]), "truncated": observed > len(report["findings"])}
+        (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    return report
 
 
 def main():
@@ -357,42 +427,13 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     output.chmod(0o777)  # Official images run under different non-root UIDs.
     (output / "wordlist.txt").write_text((ROOT / "scanner" / "wordlist.txt").read_text())
-    started = int(time.time())
-    report = {"id": manifest["id"], "url": manifest["url"], "mode": manifest["mode"],
-              "started": started, "ended": None, "status": "running",
-              "modules": [], "findings": []}
-    try:
-        if any(tool in MISC for tool in manifest["tools"]):
-            built = subprocess.run(["docker", "build", "-t", "fluxopen/misc:local",
-                                    "-f", "scanner/Dockerfile.misc", "."],
-                                   cwd=ROOT, capture_output=True, text=True, timeout=600)
-            if built.returncode:
-                print("Erro ao construir imagem auxiliar:", built.stderr[-2000:], flush=True)
-        host = urlsplit(manifest["url"]).hostname
-        for tool in manifest["tools"]:
-            # Repeat DNS check to limit stale resolver data before every tool.
-            from security import normalize_target
-            try:
-                normalize_target(manifest["url"], resolve=True)
-                result = execute(tool, manifest["url"], host, output)
-            except ValueError as exc:
-                result = dict(tool=tool, status="error", seconds=0, excerpt=str(exc))
-            result["findings"] = normalize_findings(tool, output) if result["status"] in ("ok", "warning") else []
-            if result["status"] in ("ok", "warning"):
-                inventory = normalize_inventory(tool, output, host)
-                if inventory:
-                    result["inventory"] = inventory
-            report["findings"].extend(result.pop("findings"))
-            report["modules"].append(result)
-            print(tool + ": " + result["status"], flush=True)
-            (output / "progress.json").write_text(json.dumps(report, ensure_ascii=False))
-    finally:
-        report["ended"] = int(time.time())
-        report["status"] = report_status(report["modules"])
-        observed = len(report["findings"])
-        report["findings"] = report["findings"][:200]
-        report["coverage"] = {"findings_observed": observed, "findings_transmitted": len(report["findings"]), "truncated": observed > len(report["findings"])}
-        (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    if any(tool in MISC for tool in manifest["tools"]):
+        built = subprocess.run(["docker", "build", "-t", "fluxopen/misc:local",
+                                "-f", "scanner/Dockerfile.misc", "."],
+                               cwd=ROOT, capture_output=True, text=True, timeout=600)
+        if built.returncode:
+            print("Erro ao construir imagem auxiliar:", built.stderr[-2000:], flush=True)
+    report = audit(manifest, output)
     return 0 if report["status"] != "failed" else 1
 
 if __name__ == "__main__":

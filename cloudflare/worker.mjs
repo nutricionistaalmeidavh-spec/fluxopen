@@ -1,6 +1,10 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
-import {handleSaas} from "./saas.mjs";
+import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
+import {finishScan} from "./saas-scans.mjs";
+import {publicKey,dispatchAudit,executorCallback,expireAudits,executorUrl} from "./executor.mjs";
+import {WebError,normalizeTarget,validateReport} from "./scope.mjs";
+export {normalizeTarget};
 import { PANEL_HTML } from "./panel.mjs";
 import { buildFriendlyReport, renderFriendlyHtml, friendlyReportFilename } from "./friendly.mjs";
 import { reconcilePending } from "./dispatch.mjs";
@@ -22,9 +26,6 @@ const BASE_HEADERS = {
   "Cross-Origin-Resource-Policy": "same-origin",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 };
-class WebError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
 const epoch = () => Math.floor(Date.now() / 1000);
 const hex = bytes => [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,"0")).join("");
 const rand = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; };
@@ -53,18 +54,6 @@ async function readJSON(req, max=15000) {
 }
 function today() {return new Date().toISOString().slice(0,10);}
 
-export function normalizeTarget(raw) {
-  if(typeof raw!=="string" || raw.length>2048 || raw.length<10 || raw.trim()!==raw || /[\u0000-\u0020\u007f]/.test(raw))fail(422,"URL inválida");
-  let u;try{u=new URL(raw);}catch{fail(422,"URL inválida")}
-  if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.hash)fail(422,"Somente HTTP(S), sem credenciais ou fragmentos");
-  const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,"");
-  if(!/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(host)||host.length>253||!host.includes(".")||host.includes("..")||host.endsWith("."))fail(422,"Domínio público inválido");
-  if(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)||host.includes(":")||/^\d+$/.test(host.split(".").at(-1)))fail(422,"IPs e nomes numéricos são bloqueados");
-  if(["localhost","local","internal","test","invalid","example"].some(x=>host===x||host.endsWith("."+x)))fail(422,"Domínio reservado ou interno");
-  if(u.port&&!["80","443","8080","8443"].includes(u.port))fail(422,"Porta fora do conjunto permitido");
-  // Host resolution and final public-IP validation happen again in the signed runner.
-  return u.toString();
-}
 export function validateTools(tools,mode) {
   if(!Array.isArray(tools)||!tools.length||tools.length>TOOL_ORDER.length||new Set(tools).size!==tools.length)fail(422,"Seleção de ferramentas inválida");
   if(mode!=="passive"&&mode!=="active")fail(422,"Modo inválido");
@@ -154,6 +143,18 @@ async function createScan(req,env) {
   if(!target)fail(404,"Alvo não encontrado");
   if(target.valid_until<=today())fail(422,"Autorização do alvo expirada");
   const url=normalizeTarget(target.url);
+  if(executorUrl(env)&&data.verification_only!==true){
+    // Private executor: customer addresses and logs never reach a public Actions run.
+    const id=hex(rand(16)),now=epoch();
+    await env.DB.prepare("INSERT INTO scans(id,target_id,url,tools,mode,status,started,updated,last_synced) VALUES (?,?,?,?,?,?,?,?,0)").bind(id,data.target_id,url,JSON.stringify(data.tools),data.mode,"queued",now,now).run();
+    try{await dispatchAudit(env,{id,url,tools:data.tools,mode:data.mode,origin:new URL(req.url).origin,kind:"admin"});}
+    catch(error){
+      await env.DB.prepare("UPDATE scans SET status='failed',error=?,updated=? WHERE id=?").bind(String(error.message).slice(0,200),epoch(),id).run();
+      throw error;
+    }
+    await env.DB.prepare("UPDATE scans SET status='running',updated=? WHERE id=? AND status='queued'").bind(epoch(),id).run();
+    return json({id,status:"running",backend:"modal"});
+  }
   if(!env.GH_TOKEN)fail(503,"Configure o secret GH_TOKEN no Worker");
   if(!env.SCAN_SIGNING_SECRET||env.SCAN_SIGNING_SECRET.length<32)fail(503,"Configure o secret SCAN_SIGNING_SECRET no Worker");
   const bytes=rand(16),id=hex(bytes);
@@ -169,6 +170,7 @@ async function createScan(req,env) {
   return json({id,status:"queued",backend:"github"});
 }
 async function refreshRun(env,row) {
+  if(executorUrl(env)&&!row.run_id)return; // The private executor answers by callback.
   // The "Sincronizar" button also repairs old D1-only queued entries immediately.
   // scan_dispatch claims make this safe even if a Cron Trigger runs concurrently.
   if(row.status==="queued" && !row.run_id && epoch()-row.started>90){
@@ -275,35 +277,42 @@ async function callback(req,env) {
   if(!report||! /^[a-f0-9]{32}$/.test(report.id||""))fail(422,"Identificador inválido");
   const row=await env.DB.prepare("SELECT url,tools,mode,status FROM scans WHERE id=?").bind(report.id).first();
   if(!row)fail(404,"Auditoria não localizada");
-  if(report.url!==row.url||report.mode!==row.mode||!Array.isArray(report.modules)||report.modules.length>10||!Array.isArray(report.findings)||report.findings.length>200)fail(422,"Relatório fora do escopo");
-  const allowed=JSON.parse(row.tools);
-  if(report.modules.some(m=>!m||typeof m!=="object"||!allowed.includes(m.tool)||!["ok","warning","error","skipped","timeout"].includes(m.status)||typeof m.excerpt!=="string"||m.excerpt.length>16000))fail(422,"Módulos inválidos");
-  if(report.findings.some(f=>!f||typeof f!=="object"||!allowed.includes(f.tool)||typeof f.severity!=="string"||f.severity.length>30||typeof f.title!=="string"||f.title.length>500||typeof f.url!=="string"||f.url.length>2048||f.urls!==undefined&&(!Array.isArray(f.urls)||f.urls.length>12||f.urls.some(u=>typeof u!=="string"||u.length>2048))))fail(422,"Achados inválidos");
-  if(!["completed","completed_with_errors","failed"].includes(report.status))fail(422,"Status de relatório inválido");
+  validateReport(report,row);
   if(!["queued","running"].includes(row.status))fail(409,"Auditoria já finalizada");
   const saved=await env.DB.prepare("UPDATE scans SET report=?,status=?,updated=?,error=NULL WHERE id=? AND status IN ('queued','running') AND report IS NULL").bind(JSON.stringify(report),report.status,epoch(),report.id).run();
   if(saved.meta?.changes!==1)fail(409,"Callback duplicado ou auditoria já finalizada");
   return json({ok:true});
 }
+function publicOrigin(env){
+  try{const u=new URL(env.PUBLIC_ORIGIN||env.SAAS_GH_CALLBACK_URL);return u.protocol==="https:"?u.origin:null}catch{return null}
+}
 export default {
   async scheduled(event,env,ctx){
-    ctx.waitUntil(reconcilePending(env,{github:gh,signManifest:encodeManifest}));
-    if(env.SAAS_ENABLED==="1")ctx.waitUntil(deliverDigests(env));
+    if(executorUrl(env))ctx.waitUntil(expireAudits(env));
+    else ctx.waitUntil(reconcilePending(env,{github:gh,signManifest:encodeManifest}));
+    if(env.SAAS_ENABLED==="1"){
+      ctx.waitUntil(deliverDigests(env));
+      ctx.waitUntil(scheduledScans(env,publicOrigin(env)));
+    }
   },
   async fetch(req,env) {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
       if(path==="/saas"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(SAAS_HTML);}
+      if(path==="/termos"&&method==="GET")return content(termsPage(env));
+      if(path==="/privacidade"&&method==="GET")return content(privacyPage(env));
+      if(path==="/.well-known/blindora-executor.json"&&method==="GET"){if(!executorUrl(env))fail(404,"Rota não encontrada");return json(await publicKey(env));}
+      if(path==="/api/executor/callback"&&method==="POST")return json(await executorCallback(req,env,(e,report)=>finishScan(e,report,{ingest,createReport})));
       if(path.startsWith("/api/saas/"))return await handleSaas(req,env,auth);
       if(path==="/"&&method==="GET"){
         const panel=env.SAAS_ENABLED==="1"?PANEL_HTML.replace('id="connectGitHub" hidden','id="connectGitHub"'):PANEL_HTML;
-        return content(panel||"<h1>FluxOpen</h1><p>O painel precisa ser publicado.</p>");
+        return content(panel||"<h1>Blindora</h1><p>O painel precisa ser publicado.</p>");
       }
-      if(path==="/health"&&method==="GET")return json({ok:true,platform:"cloudflare-workers",database:!!env.DB,login_configured:!!env.ADMIN_PASSWORD,github_configured:!!env.GH_TOKEN,signing_configured:!!env.SCAN_SIGNING_SECRET,queue_recovery:"cron"});
+      if(path==="/health"&&method==="GET")return json({ok:true,platform:"cloudflare-workers",database:!!env.DB,login_configured:!!env.ADMIN_PASSWORD,github_configured:!!env.GH_TOKEN,signing_configured:!!env.SCAN_SIGNING_SECRET,executor_configured:!!executorUrl(env),assistant_configured:typeof env.AI?.run==="function",queue_recovery:"cron"});
       if(!path.startsWith("/api/"))fail(404,"Rota não encontrada");
       if(path==="/api/callback"&&method==="POST")return await callback(req,env);
       if(path==="/api/session"&&method==="GET"){
-        try{const record=await auth(req,env);return json({authenticated:true,csrf:record.csrf,backend:"github",tools:TOOL_ORDER,passive:[...CONSERVATIVE]});}
+        try{const record=await auth(req,env);return json({authenticated:true,csrf:record.csrf,backend:executorUrl(env)?"modal":"github",tools:executorUrl(env)?TOOL_ORDER.filter(t=>t!=="sqlmap"&&t!=="nikto"):TOOL_ORDER,passive:[...CONSERVATIVE]});}
         catch(e){if(e.status===401)return json({authenticated:false});throw e;}
       }
       if(path==="/api/login"&&method==="POST")return await login(req,env);
@@ -377,8 +386,8 @@ export default {
       }
       fail(404,"Rota não encontrada");
     }catch(e) {
-      if(e instanceof WebError)return json({detail:e.message},e.status);
-      console.error("FluxOpen Worker failure",e && e.stack?String(e.stack).slice(0,600):String(e).slice(0,200));
+      if(e instanceof WebError||Number.isInteger(e?.status))return json({detail:e.message},e.status);
+      console.error("Blindora Worker failure",e && e.stack?String(e.stack).slice(0,600):String(e).slice(0,200));
       return json({detail:"Erro interno do painel"},500);
     }
   }

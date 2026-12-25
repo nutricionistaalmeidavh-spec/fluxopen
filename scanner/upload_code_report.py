@@ -1,4 +1,4 @@
-"""Explicit upload of sanitized local scanner reports to a FluxOpen workspace."""
+"""Explicit upload of sanitized local scanner reports to a Blindora workspace."""
 import argparse
 import json
 import os
@@ -14,7 +14,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def upload(base, token, data, asset=None, commit=""):
     u=urlsplit(base)
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("","/"):
-        raise ValueError("Informe a origem HTTPS do FluxOpen")
+        raise ValueError("Informe a origem HTTPS da Blindora")
     if not re.fullmatch(r"[a-f0-9]{64}",token):
         raise ValueError("Credencial do runner inválida")
     if not isinstance(data,dict) or not isinstance(data.get("modules"),list):
@@ -35,7 +35,7 @@ def upload(base, token, data, asset=None, commit=""):
     for batch in batches:
         findings=batch["findings"]
         for i in range(0,len(findings),40):
-            rows=[{k:f[k] for k in ("tool","ruleId","location","severity","title")} for f in findings[i:i+40]]
+            rows=[{k:f[k] for k in ("tool","ruleId","location","severity","title","package","installed","fixed","line") if k in f} for f in findings[i:i+40]]
             count+=post("findings",{"reportId":report["id"],"findings":rows})["accepted"]
     return {"reportId":report["id"],"accepted":count}
 
