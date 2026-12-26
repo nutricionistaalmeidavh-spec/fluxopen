@@ -1,6 +1,8 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
 import {landingPage,landingFont,LANDING_CSP} from "./landing.mjs";
+import {abusePage} from "./legal.mjs";
+import {fileReport,purgeTrust} from "./saas-trust.mjs";
 import {syncSubscriptions} from "./saas-plans.mjs";
 import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
 import {finishScan} from "./saas-scans.mjs";
@@ -296,6 +298,7 @@ export default {
       ctx.waitUntil(deliverDigests(env));
       ctx.waitUntil(scheduledScans(env,publicOrigin(env)));
       ctx.waitUntil(syncSubscriptions(env));
+      if(new Date().getUTCMinutes()===17)ctx.waitUntil(purgeTrust(env));
     }
   },
   async fetch(req,env) {
@@ -304,6 +307,16 @@ export default {
       if(path==="/saas"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(SAAS_HTML);}
       if(path==="/blindora"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
       if(path==="/blindora/fonte.woff2"&&method==="GET")return landingFont(BASE_HEADERS);
+      if(path==="/denuncia"&&["GET","POST"].includes(method)){
+        if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
+        // "no-referrer" would make the browser send "Origin: null" with this form.
+        const same={"Referrer-Policy":"same-origin"};
+        if(method==="GET")return content(abusePage(env),200,same);
+        if(req.headers.get("origin")!==url.origin)fail(403,"Origem inválida");
+        const copy=req.clone();
+        try{await fileReport(env,req);return content(abusePage(env,{sent:true}),201,same)}
+        catch(e){if(!e.status||e.status===413)throw e;return content(abusePage(env,{error:e.message,values:Object.fromEntries(new URLSearchParams(await copy.text()))}),e.status,same)}
+      }
       if(path==="/termos"&&method==="GET")return content(termsPage(env));
       if(path==="/privacidade"&&method==="GET")return content(privacyPage(env));
       if(path==="/.well-known/blindora-executor.json"&&method==="GET"){if(!executorUrl(env))fail(404,"Rota não encontrada");return json(await publicKey(env));}

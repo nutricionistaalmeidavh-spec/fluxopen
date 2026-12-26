@@ -42,3 +42,11 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 - A verificação de DNS antes de cada scanner não impede redirecionamentos para outros endereços. O container do Modal não tem acesso a redes internas suas.
 - Nuclei usa exposições, configurações incorretas, takeovers e CVEs de 2025 e 2026, a 10 requisições por segundo, por até 15 minutos.
 - As credenciais dos coletores vencem em 30 dias e precisam ser renovadas.
+
+## Autorização, denúncias e bloqueios
+
+- O cliente declara a relação com o site (dono, funcionário ou prestador), o responsável e a forma de autorização. Cada auditoria grava essa declaração em `authorization_records`, guardada por 5 anos mesmo depois da exclusão da conta.
+- O registro TXT é conferido no DNS antes de toda auditoria, manual ou automática.
+- Testes ativos exigem liberação do administrador para cada site. Prestador precisa anexar a autorização (PDF, PNG ou JPG, até 1 MB). Uma declaração nova cancela a liberação.
+- `/denuncia` recebe denúncias sem login. Em `/saas`, com o administrador conectado, a seção **Autorizações e denúncias** libera testes, bloqueia sites (com subdomínios) e suspende contas. O bloqueio impede novas auditorias, mas não interrompe a que já está rodando.
+- As tabelas novas estão em `cloudflare/saas-schema.sql` e devem ser criadas no D1 **antes** de publicar.

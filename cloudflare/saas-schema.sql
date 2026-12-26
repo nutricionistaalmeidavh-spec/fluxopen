@@ -279,3 +279,27 @@ CREATE TABLE IF NOT EXISTS saas_terms (
 CREATE TABLE IF NOT EXISTS saas_ai_usage (
  workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id), day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(workspace_id,day)
 );
+-- Authorization, active-test approval and abuse handling.
+CREATE TABLE IF NOT EXISTS saas_site_declarations (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+ relation TEXT NOT NULL, responsible TEXT NOT NULL, reference TEXT NOT NULL, declared_by TEXT NOT NULL, updated INTEGER NOT NULL,
+ file_name TEXT, file_type TEXT, file_data TEXT,
+ active_status TEXT NOT NULL DEFAULT 'none', requested INTEGER NOT NULL DEFAULT 0, decided INTEGER, decision_note TEXT,
+ PRIMARY KEY(workspace_id,project_id,asset_id),
+ FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_site_declarations_pending ON saas_site_declarations(active_status,requested);
+CREATE TABLE IF NOT EXISTS authorization_records (
+ scan_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, email TEXT NOT NULL, host TEXT NOT NULL, url TEXT NOT NULL, mode TEXT NOT NULL,
+ relation TEXT NOT NULL, responsible TEXT NOT NULL, reference TEXT NOT NULL, statement TEXT NOT NULL, terms_version TEXT NOT NULL,
+ source TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS authorization_records_host ON authorization_records(host,created);
+CREATE INDEX IF NOT EXISTS authorization_records_created ON authorization_records(created);
+CREATE TABLE IF NOT EXISTS abuse_reports (
+ id TEXT PRIMARY KEY, host TEXT NOT NULL, contact TEXT NOT NULL, message TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS abuse_reports_status ON abuse_reports(status,created);
+CREATE TABLE IF NOT EXISTS abuse_blocks (
+ kind TEXT NOT NULL, value TEXT NOT NULL, label TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(kind,value)
+);
