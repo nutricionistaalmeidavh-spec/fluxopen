@@ -116,7 +116,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
  const {sqliteBinding}=await import("../ops/local_workspace.mjs");
  const {default:worker}=await import("../cloudflare/worker.mjs");
  const origin="https://blindora.test",orders=[],original=globalThis.fetch;
- const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long",MODAL_EXECUTOR_URL:"https://x.modal.run/",SAAS_RESOLVE_TXT:async()=>{const r=await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().first();return [r.challenge]}};
+ const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long",MODAL_EXECUTOR_URL:"https://x.modal.run/",SAAS_RESOLVE_TXT:async()=>{const r=await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().first();return [r.challenge]},SAAS_RESOLVE_NS:async z=>z==="padaria-aurora.com.br"?["ns1.dns-parking.com."]:[]};
  env.AI={run:async(_m,i)=>i.messages.at(-1).role==="tool"?{choices:[{message:{content:"Comece pelo cabeçalho CSP."}}]}:{choices:[{message:{content:"",tool_calls:[{id:"1",type:"function",function:{name:"listar_achados",arguments:"{}"}}]}}]}};
  globalThis.fetch=async(u,o)=>{orders.push(JSON.parse(Buffer.from(JSON.parse(o.body).payload,"base64url")));return Response.json({accepted:true})};
  const browser=await chromium.launch({headless:true});
@@ -140,14 +140,21 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await open(page,"inicio");await page.locator("#quickSite").fill("padaria-aurora.com.br");await page.locator("#quickForm button").click();
   await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
   await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
-  await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
-  await page.getByRole("button",{name:"Gerar registro"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
+  await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});assert.equal(await page.locator("#authDeclare").isVisible(),false);await page.getByRole("button",{name:"Eu mesmo"}).click();await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
+  await page.getByRole("button",{name:"Continuar",exact:true}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
   // The same code is there after closing and coming back.
   const code=await page.locator("#challengeText dd").nth(2).textContent();assert.equal(await page.locator("#authDeclare").isVisible(),false);
   await page.reload();await open(page,"inicio");await page.locator("#agora").getByText("Já criou o registro no domínio?").waitFor();if(process.env.SHOTS)await page.waitForTimeout(1500);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-inicio.png"});
   await open(page,"sites");await page.locator("#challengeText dd").nth(2).waitFor();assert.equal(await page.locator("#challengeText dd").nth(2).textContent(),code);
   if(process.env.SHOTS){await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.waitForTimeout(1500);await page.screenshot({path:process.env.SHOTS+"/codigo.png"});await page.setViewportSize({width:1280,height:820});await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/codigo-d.png"});await page.setViewportSize({width:390,height:844})}
-  await page.getByRole("button",{name:"Já criei, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
+  // The steps follow the provider found by the server, and the other path only needs one message.
+  await page.locator(".passos").getByText("Entre na Hostinger").waitFor();assert.equal(await page.locator("#authProvider").inputValue(),"hostinger");
+  if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/eu-mesmo.png"});
+  await page.locator("#authProvider").selectOption("registrobr");await page.locator(".passos").getByText("Entre em registro.br").waitFor();
+  await page.getByRole("button",{name:"Outra pessoa"}).click();const ask=new URL(await page.locator("#challengeText").getByRole("link",{name:"Enviar pelo WhatsApp"}).getAttribute("href")).searchParams.get("text");
+  assert.ok(ask.includes(code.replace("Copiar valor",""))&&ask.includes("Nome: _fluxopen-verification\n"),ask);if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/outra-pessoa.png"});
+  await open(page,"inicio");await page.locator("#agora").getByText("Já avisaram que está pronto?").waitFor();await open(page,"sites");
+  await page.getByRole("button",{name:"Já me avisaram, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
   await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
   await page.locator("#scanForm button").first().click();await page.locator("#message").getByText("Auditoria iniciada").waitFor();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
   await open(page,"auditar");await page.locator("#scans").getByText("Em andamento").waitFor();
