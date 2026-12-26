@@ -220,6 +220,21 @@ test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
  const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
  for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
 });
+test("3 auditorias grátis no total, por conta e por site, e DNS conferido em toda auditoria",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),A=await site(env,a);
+ const start=(s,x)=>api(env,`projects/${x.pid}/scans`,"POST",{assetId:x.asset.id,mode:"passive",authorized:true},s);
+ const txt=env.SAAS_RESOLVE_TXT;env.SAAS_RESOLVE_TXT=async()=>[];
+ assert.equal((await start(a,A)).status,403);env.SAAS_RESOLVE_TXT=txt;
+ assert.equal((await start(a,A)).status,201);await env.DB.prepare("UPDATE saas_scans SET status='failed'").bind().run();
+ for(let i=1;i<=3;i++){assert.equal((await start(a,A)).status,201);assert.equal((await deliver(env,orders[i])).status,200)}
+ await env.DB.prepare("UPDATE saas_scans SET created=created-90*86400").bind().run();
+ assert.equal((await start(a,A)).status,402);
+ const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://loja.example.org/outra"});assert.equal((await start(b,B)).status,402);
+ const c=await account(env,"c@e.com"),C=await site(env,c,{url:"https://outraloja.example.org/"});assert.equal((await start(c,C)).status,201);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(b.workspace).run();
+ env.SAAS_RESOLVE_TXT=async n=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
+ assert.equal((await start(b,B)).status,201);
+});
 test("página de venda: preços do produto, dados da empresa e cadastro só quando aberto",async()=>{
  const env=fixture({LEGAL_NAME:"Empresa <b>",LEGAL_DOCUMENT:"CNPJ 00",LEGAL_EMAIL:"oi@e.com"}),on=await call(env,"/blindora");
  assert.equal(on.status,200);assert.match(on.j,/39,90/);assert.match(on.j,/119,90/);assert.ok(on.j.includes("Empresa &lt;b&gt;, CNPJ 00"));assert.ok(on.j.includes('href="/saas#criar-conta"'));assert.ok(!on.j.includes("undefined"));

@@ -88,7 +88,7 @@ async function authorization(env,user,pid,b){
  const name="_fluxopen-verification."+host;
  if(b.action==="challenge"){
   const reference=bounded(b.reference,300),value="fluxopen="+random(),expires=now()+86400;
-  if(reference.length<15)fail(422,"Informe a autorização do responsável");
+  if(reference.length<15)fail(422,"Diga quem é o responsável pelo site e como autorizou o teste");
   await db(env,"INSERT INTO saas_authorizations(workspace_id,project_id,asset_id,challenge,reference,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET challenge=excluded.challenge,reference=excluded.reference,verified_at=0,expires=excluded.expires",user.workspace_id,pid,b.assetId,value,reference,expires).run();
   return json({name,value,expires});
  }
@@ -116,12 +116,11 @@ async function dnsProof(env,host,challenge){
  }
  return Array.isArray(values)&&values.includes(challenge);
 }
-/** Before every managed audit: proof still valid, or the same TXT record is still published. */
+/** Before every managed audit, manual or scheduled: the same TXT record must still be published now. */
 async function ensureDomain(env,user,pid,asset){
  const proof=await db(env,"SELECT challenge,verified_at,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).first();
  if(!proof?.verified_at)fail(403,"Verifique o domínio antes de auditar: gere o TXT, publique no DNS e clique em Verificar");
- if(proof.expires>now())return;
- if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"A verificação do domínio venceu e o registro TXT não está mais publicado");
+ if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"O registro TXT não está mais publicado no DNS. Publique de novo para auditar este site");
  await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
 }
 export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});

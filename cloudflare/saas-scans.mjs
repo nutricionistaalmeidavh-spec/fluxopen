@@ -19,8 +19,13 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain}){
  const w=user.workspace_id,asset=await webAsset(env,user,pid,b.assetId),url=normalizeTarget(asset.locator);
  const plan=await entitlement(env,w),used=await planUsage(env,w);
  if(mode==="active"&&!plan.active)fail(402,"Testes ativos fazem parte dos planos Pro e Agência");
- if(used.scansThisMonth>=plan.scansPerMonth)fail(402,"Você já usou as "+plan.scansPerMonth+" auditorias deste mês no plano "+plan.name);
- if(used.domainsThisMonth>=plan.domains&&!await q(env,"SELECT id FROM saas_scans WHERE workspace_id=? AND asset_id=? AND created>=? LIMIT 1",w,asset.id,now()-31*86400).first())fail(402,"O plano "+plan.name+" permite auditar "+plan.domains+" site(s) por mês");
+ if(plan.scansTotal){
+  if(used.scansTotal>=plan.scansTotal)fail(402,"Você já usou as "+plan.scansTotal+" auditorias grátis. Para continuar, contrate o Pro ou o Agência");
+  // The same site does not earn a new allowance by opening more accounts, and failures cannot be repeated forever.
+  const host=new URL(url).hostname,site=(await q(env,"SELECT SUM(status<>'failed') AS n,COUNT(*) AS tries FROM saas_scans WHERE status<>'rejected' AND (url LIKE ? OR url LIKE ? OR url LIKE ? OR url LIKE ?)",...["https://","http://"].flatMap(x=>[x+host+"/%",x+host+":%"])).first());
+  if(Number(site.n)>=plan.scansTotal||Number(site.tries)>=plan.scansTotal*3)fail(402,"Este site já usou as auditorias grátis. Para continuar, contrate o Pro ou o Agência");
+ }else if(used.scansThisMonth>=plan.scansPerMonth)fail(402,"Você já usou as "+plan.scansPerMonth+" auditorias deste mês no plano "+plan.name);
+ if(used.domainsThisMonth>=plan.domains&&!await q(env,"SELECT id FROM saas_scans WHERE workspace_id=? AND asset_id=? AND created>=? LIMIT 1",w,asset.id,plan.scansTotal?0:now()-31*86400).first())fail(402,"O plano "+plan.name+" permite auditar "+plan.domains+" site(s) por mês");
  await ensureDomain(env,user,pid,asset);
  const t=now(),running=await q(env,"SELECT COUNT(*) AS n,SUM(asset_id=?) AS same FROM saas_scans WHERE workspace_id=? AND status IN ('queued','running')",asset.id,w).first();
  if(Number(running.same))fail(409,"Já existe uma auditoria deste site em andamento");
