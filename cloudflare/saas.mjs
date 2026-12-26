@@ -3,6 +3,7 @@ import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryReque
 import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {checkupView,checkupSave,microsoftStart,microsoftFinish} from "./saas-checkup.mjs";
+import {pageProof} from "./page-proof.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
 import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
@@ -106,13 +107,13 @@ async function authorization(env,user,pid,b){
  if(b.action!=="verify")fail(422,"Ação inválida");
  const proof=await db(env,"SELECT challenge,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,b.assetId).first();
  if(!proof||proof.expires<=now())fail(422,"Desafio expirado");
- if(!await dnsProof(env,host,proof.challenge))fail(422,"Registro TXT não encontrado");
+ if(!await siteProof(env,host,proof.challenge))fail(422,"Ainda não achei o código, nem na página inicial nem no domínio. Confira se o site foi publicado e tente de novo em alguns minutos");
  const expires=now()+7*86400;
  const saved=await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),expires,user.workspace_id,pid,b.assetId,proof.challenge).run();
  if(Number(saved.meta?.changes)!==1)fail(409,"Desafio alterado; tente novamente");
- return json({verified:true,validUntil:expires,note:"Prova de controle DNS; não substitui autorização legal."});
+ return json({verified:true,validUntil:expires,note:"Prova de controle do site; não substitui autorização legal."});
 }
-// Operator-configured DNS resolver only; no fetch to a customer-supplied host.
+// Operator-configured DNS resolver only; page-proof.mjs holds the single request to a customer-supplied host.
 async function dnsAnswers(env,name,type,code){
  const resolver=new URL(env.SAAS_DNS_RESOLVER||"https://cloudflare-dns.com/dns-query");
  if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
@@ -126,12 +127,22 @@ async function dnsProof(env,host,challenge){
  const values=typeof env.SAAS_RESOLVE_TXT==="function"?await env.SAAS_RESOLVE_TXT(name):(await dnsAnswers(env,name,"TXT",16)).map(x=>x.replace(/"\s*"/g,"").replace(/^"|"$/g,""));
  return Array.isArray(values)&&values.includes(challenge);
 }
-/** Before every managed audit, manual or scheduled: the same TXT record must still be published now. */
+/** How the customer proves control right now: "dns", "etiqueta", "texto" or "". The page is read only without the record. */
+async function siteProof(env,host,challenge){
+ let failed=null;
+ try{if(await dnsProof(env,host,challenge))return "dns"}catch(err){failed=err}
+ const page=await pageProof(env,host,challenge);
+ if(!page&&failed)throw failed;
+ return page;
+}
+/** Before every managed audit, manual or scheduled: the same code must still be published now. */
 async function ensureDomain(env,user,pid,asset){
  const proof=await db(env,"SELECT challenge,verified_at,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).first();
- if(!proof?.verified_at)fail(403,"Verifique o domínio antes de auditar: gere o TXT, publique no DNS e clique em Verificar");
- if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"O registro TXT não está mais publicado no DNS. Publique de novo para auditar este site");
+ if(!proof?.verified_at)fail(403,"Confirme que o site é seu antes de auditar");
+ const how=await siteProof(env,new URL(asset.locator).hostname,proof.challenge);
+ if(!how)fail(403,"O código de confirmação não está mais no site nem no domínio. Coloque de novo para auditar este site");
  await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
+ return how;
 }
 export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});
 export async function createReport(env,user,pid,b){

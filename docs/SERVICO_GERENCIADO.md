@@ -1,7 +1,7 @@
 # Blindora: serviço gerenciado (P20 a P22)
 
 ## Como funciona
-1. O cliente cadastra o site e publica um registro TXT no DNS.
+1. O cliente cadastra o site e publica um código no DNS (TXT) ou na página inicial.
 2. O painel confere domínio, autorização, plano e limite do dia e assina o pedido com uma chave Ed25519 própria.
 3. O executor no Modal só aceita painéis da lista `BLINDORA_ORIGINS`, busca a chave **pública** em `/.well-known/blindora-executor.json`, confere a assinatura e roda os scanners em um container descartável.
 4. O resultado volta para `/api/executor/callback` com uma credencial de uso único. Os alertas entram em Achados.
@@ -81,7 +81,7 @@ A automática é rápida e não desconta da cota: Pro toda semana; Agência todo
 ## Autorização, denúncias e bloqueios
 
 - O cliente declara a relação com o site (dono, funcionário ou prestador), o responsável e a forma de autorização. Cada auditoria grava essa declaração em `authorization_records`, guardada por 5 anos mesmo depois da exclusão da conta.
-- O registro TXT é conferido no DNS antes de toda auditoria, manual ou automática.
+- O código (registro TXT, etiqueta `<meta name="blindora">` ou texto na página inicial) é conferido antes de toda auditoria, manual ou automática.
 - Testes ativos exigem liberação do administrador para cada site. Prestador precisa anexar a autorização (PDF, PNG ou JPG, até 1 MB). Uma declaração nova cancela a liberação.
 - `/denuncia` recebe denúncias sem login. Em `/saas`, com o administrador conectado, a seção **Autorizações e denúncias** libera testes, bloqueia sites (com subdomínios) e suspende contas. O bloqueio impede novas auditorias, mas não interrompe a que já está rodando.
 - As tabelas novas estão em `cloudflare/saas-schema.sql` e devem ser criadas no D1 **antes** de publicar.

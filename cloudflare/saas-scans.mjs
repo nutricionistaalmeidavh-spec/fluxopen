@@ -44,7 +44,9 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain,tools:chosen
  else if(mode==="passive"&&!scheduled&&used.quickThisMonth>=plan.quickPerMonth)fail(402,"Você já usou as "+plan.quickPerMonth+" auditorias rápidas deste mês no plano "+plan.name+". As automáticas continuam");
  if(used.domainsThisMonth>=plan.domains&&!await q(env,"SELECT id FROM saas_scans WHERE workspace_id=? AND asset_id=? AND created>=? LIMIT 1",w,asset.id,now()-31*86400).first())fail(402,"O plano "+plan.name+" permite auditar "+plan.domains+" site(s) por mês");
  const declared=await requireTrust(env,user,pid,asset,url,mode);
- await ensureDomain(env,user,pid,asset);
+ const proof=await ensureDomain(env,user,pid,asset);
+ // Some sites show on the home page what visitors write, so a text there never opens the way to attack tests.
+ if(mode==="active"&&proof==="texto")fail(403,"O texto na página vale só para a auditoria rápida. Para a completa, use a etiqueta no código ou o registro no domínio");
  // Protects the operator's executor budget. Free accounts have their own ceiling, so they never block who pays.
  const cap=Number((plan.price?env.SAAS_DAILY_SCAN_LIMIT:env.SAAS_DAILY_FREE_LIMIT)||(plan.price?150:30));
  const paying="workspace_id IN (SELECT workspace_id FROM saas_commercial_plans WHERE plan<>'core' UNION SELECT workspace_id FROM saas_subscriptions WHERE plan<>'core' AND plan_until>?)";
