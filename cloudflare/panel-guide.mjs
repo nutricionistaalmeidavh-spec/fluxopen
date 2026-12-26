@@ -2,7 +2,7 @@
 // "title" and "plain" (what can happen) are for the owner; the technical explanation comes from KNOWLEDGE and stays in
 // "Detalhes para o técnico". "tool" is the module that checks the protection: when it ran and raised no alert, the
 // panel shows the plate in place. Rules in DESIGN.md.
-import {KNOWLEDGE} from "./friendly.mjs";
+import {KNOWLEDGE} from "./knowledge.mjs";
 const HOST="Sua hospedagem",DEV="Quem fez o site",TEAM="Quem cuida do sistema";
 const GUIDE={
  tls_legacy:{tool:"testssl",title:"O site aceita conexões antigas e menos seguras",plain:"Um aparelho muito antigo pode se conectar com uma proteção fraca, mais fácil de espionar em redes como a de um Wi-Fi público.",who:HOST,message:"Olá! O site {site} aceita TLS 1.0 ou 1.1. Podem deixar o mínimo em TLS 1.2 e me avisar quando estiver pronto?"},
@@ -61,6 +61,8 @@ export const ICONS={
  zap_10202:"M44 54h112v28H44zM44 100h112v28H44zM44 148h50",
  other:"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60"
 };
+/** Text for the owner about one finding, used by the report: its own entry or its subject. */
+export const explain=(key,f)=>GUIDE[key]||subjectOf(f,SUBJECTS);
 export const guideData=()=>Object.fromEntries(Object.entries(GUIDE).map(([key,g])=>{
  const k=KNOWLEDGE[key];
  return [key,{...g,report:k.title,priority:k.priority,what:k.description,risk:k.impact,fix:k.recommendation}];

@@ -1,50 +1,14 @@
 import {renderProfessionalReport, friendlyReportFilename} from "./report-layout.mjs";
-export {friendlyReportFilename};
+import {KNOWLEDGE} from "./knowledge.mjs";
+export {friendlyReportFilename,KNOWLEDGE};
 /**
  * FluxOpen report interpreter — no LLM, network, paid service or personal data.
  * Pure deterministic mapping of scanner evidence to Portuguese explanations.
  * Old D1 reports are interpreted at READ time, without modifying their signed originals.
  * Do not equate passive scanner warnings with confirmed exploitable vulnerabilities.
  */
-export const KNOWLEDGE={
-  zap_10035:{title:"Proteção HTTPS pode ser reforçada (HSTS)",priority:"alta",
-    description:"O navegador não recebe uma instrução para continuar utilizando conexões HTTPS nas próximas visitas.",
-    impact:"Sem essa proteção adicional, uma tentativa de acesso por HTTP pode ficar menos protegida em algumas situações.",
-    recommendation:"Configurar o cabeçalho Strict-Transport-Security (HSTS) gradualmente, confirmando HTTPS nos subdomínios antes de habilitar includeSubDomains."},
-  zap_10038:{title:"Política de proteção contra scripts não configurada (CSP)",priority:"alta",
-    description:"O site não envia regras explícitas que limitam as origens dos scripts e de outros conteúdos carregados pelo navegador.",
-    impact:"Uma CSP adequada ajuda a reduzir o impacto de algumas falhas de injeção de conteúdo, mas não substitui a correção da causa.",
-    recommendation:"Definir uma Content-Security-Policy (CSP), começar em modo Report-Only, testar recursos legítimos e então aplicar a política com bloqueio."},
-  tls_legacy:{title:"Versões antigas de criptografia TLS oferecidas",priority:"alta",
-    description:"A ferramenta observou que a conexão aceita pelo menos uma versão antiga de TLS (1.0 ou 1.1).",
-    impact:"Conexões negociadas com versões antigas têm proteção inferior à recomendada atualmente.",
-    recommendation:"Confirmar o resultado com outra ferramenta e configurar o TLS mínimo como 1.2 no provedor responsável pelo HTTPS, sem prejudicar clientes compatíveis."},
-  zap_10063:{title:"Permissões do navegador sem restrição explícita",priority:"media",
-    description:"O site não declara quais recursos do navegador podem ser utilizados, como câmera e localização.",
-    impact:"Definir permissões restritas ajuda a reduzir a superfície de abuso em componentes incorporados.",
-    recommendation:"Adicionar Permissions-Policy apenas com os recursos necessários e verificar possíveis integrações."},
-  zap_90003:{title:"Integridade de alguns recursos externos não declarada",priority:"media",
-    description:"O scanner encontrou referências a arquivos externos sem um atributo de integridade verificável.",
-    impact:"Quando um arquivo externo é alterado, a ausência de verificação de integridade pode ampliar o impacto. Nem todos os recursos permitem SRI.",
-    recommendation:"Examinar scripts e estilos externos; usar Subresource Integrity (SRI) quando aplicável ou hospedar recursos sob controle próprio."},
-  zap_10202:{title:"Possível ausência de proteção contra solicitações indevidas (CSRF)",priority:"revisar",
-    description:"O scanner não identificou uma proteção anti-CSRF na página sinalizada.",
-    impact:"Só representa um problema se houver uma ação autenticada que modifica dados e não possua proteção equivalente.",
-    recommendation:"Verificar se essa página contém formulários ou ações autenticadas que alteram dados; caso existam, validar proteção CSRF adequada."},
-  zap_90004:{title:"Política de isolamento de recursos não definida",priority:"baixa",
-    description:"O navegador não recebeu uma política Cross-Origin-Embedder-Policy (COEP).",
-    impact:"A ausência da política pode ser aceitável; ela não é obrigatória para todos os sites.",
-    recommendation:"Avaliar se o aplicativo precisa de isolamento de origem e testar integrações antes de habilitar COEP."},
-  zap_10049:{title:"Comportamento de cache requer verificação",priority:"revisar",
-    description:"O scanner observou páginas ou respostas não armazenáveis em cache.",
-    impact:"O comportamento pode ser intencional, principalmente em respostas dinâmicas ou sensíveis.",
-    recommendation:"Conferir as regras de cache; não é necessário alterar respostas que devem permanecer privadas ou sem cache."},
-  zap_10109:{title:"Aplicação web moderna identificada",priority:"informativo",
-    description:"O scanner reconheceu características de uma aplicação web moderna.",
-    impact:"Trata-se de uma informação técnica, não de uma vulnerabilidade.",
-    recommendation:"Nenhuma correção exigida por essa observação isolada."}
-};
 const ORDER={alta:0,media:1,baixa:2,revisar:3,informativo:4};
+const SEVERITY={critical:0,high:1,medium:2,low:3,warning:4,warn:4,info:5};
 const canonicalSeverity=s=>String(s||"").toLowerCase();
 const escapeHTML=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const truncate=(v,n)=>String(v??"").slice(0,n);
@@ -73,9 +37,11 @@ export function buildFriendlyReport(report){
     if(!item){
       item={id,tool,title:info.title,priority:info.priority,description:info.description,
         impact:info.impact,recommendation:info.recommendation,occurrences:0,
-        urls:[],evidence:[],source:"log",scannerTitle:truncate(raw.title||"",140)};
+        urls:[],evidence:[],source:"log",scannerTitle:truncate(raw.title||"",140),ruleId:truncate(raw.rule_id||id.replace(/^zap_/,""),120),severity:""};
       items.set(id,item);
     }
+    // Highest severity seen: the report puts a high or critical alert first, like the customer panel.
+    if((SEVERITY[canonicalSeverity(raw.severity)]??9)<(SEVERITY[item.severity]??9))item.severity=canonicalSeverity(raw.severity);
     const count=Number.isFinite(Number(options.count))?Math.max(1,Math.min(999,Number(options.count))):1;
     item.occurrences=Math.max(item.occurrences,count);
     if(options.source==="estruturado")item.source="estruturado";
@@ -105,7 +71,7 @@ export function buildFriendlyReport(report){
         if(/not offered|disabled|not supported/i.test(desc))continue;
         if(!/offered|supported|enabled/i.test(desc))continue;
         register("tls_legacy",tool,f,{source:"estruturado",urls:[f.url],evidence:norm.replace("TLS1_1","TLS 1.1").replace("TLS1","TLS 1.0")+": "+desc});
-      }else if(["high","critical","medium"].includes(canonicalSeverity(f.severity))&&desc){
+      }else if(["high","critical","medium","low","warn","warning"].includes(canonicalSeverity(f.severity))&&desc){
         register("testssl_"+(norm||title.slice(0,50)),tool,f,{source:"estruturado",urls:[f.url],evidence:title+": "+desc});
       }
     }else if(tool){
@@ -157,14 +123,14 @@ export function buildFriendlyReport(report){
   const failed=report.status==="failed"||modules.some(m=>m.status==="error");
   const incomplete=report.coverage?.truncated===true||hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
   const caveats=[
-    "Auditoria automatizada conservadora: não testa integralmente autenticação, permissões internas, pagamentos ou invasões reais.",
-    "Alertas de scanners são indícios que precisam ser confirmados; não equivalem a falhas exploráveis comprovadas."
+    "A auditoria é automática. Ela não testa por completo o login, as permissões internas nem os pagamentos.",
+    "Os alertas são indícios. Quem cuida do site precisa confirmar cada um antes de tratar como falha."
   ];
-  if(report.coverage?.truncated===true)caveats.push("O limite de transmissão reduziu os achados disponíveis. Ausência no relatório não demonstra correção.");
-  if(hasZapPartial)caveats.push("As evidências do ZAP são parciais: houve erro na geração do relatório estruturado. Os avisos em texto foram recuperados.");
-  if(knownSubdomains.size)caveats.push("Subdomínios identificados por reconhecimento não foram automaticamente incluídos no escopo da auditoria.");
-  if(modules.some(m=>m.status==="skipped"))caveats.push("Ferramentas ignoradas não foram executadas; cobertura limitada ao escopo aplicável.");
-  if(failed)caveats.push("Uma ou mais ferramentas não concluíram normalmente; o resultado é inconclusivo para essas verificações.");
+  if(report.coverage?.truncated===true)caveats.push("O resultado era grande e foi cortado. Um ponto que não aparece aqui pode continuar existindo.");
+  if(hasZapPartial)caveats.push("As evidências da conferência das páginas (ZAP) são parciais: o resultado completo falhou e os avisos em texto foram recuperados.");
+  if(knownSubdomains.size)caveats.push("Os outros endereços encontrados (subdomínios) não foram auditados.");
+  if(modules.some(m=>m.status==="skipped"))caveats.push("Algumas conferências não se aplicavam a este site e não rodaram.");
+  if(failed)caveats.push("Uma ou mais conferências não terminaram. Para elas, não há resultado.");
   const priorityCount=list.filter(x=>x.priority==="alta").length;
   return{
     version:1,

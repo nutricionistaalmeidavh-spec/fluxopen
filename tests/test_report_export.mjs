@@ -68,3 +68,21 @@ test("HTML oculta credenciais em evidencias e logs, mantendo alerta tecnico",()=
   assert.match(html,/OCULTO|ocultos/i);
   assert.match(html,/error 403/);
 });
+
+test("relatório fala com o dono: texto simples, quem resolve, mesma ordem do painel e técnico recolhido",()=>{
+  const f=(tool,rule_id,severity,title,description="")=>({tool,rule_id,severity,title,description,url:"https://artisys.dev/"});
+  const html=renderFriendlyHtml({...report,status:"completed",modules:[{tool:"zap",status:"ok",excerpt:""},{tool:"testssl",status:"ok",excerpt:""}],
+    findings:[f("zap","10038","medium","CSP Header Not Set"),f("zap","10011","low","Cookie Without Secure Flag"),f("zap","10010","low","Cookie No HttpOnly Flag"),f("nuclei","CVE-2024-1","high","Plugin X"),f("testssl","BREACH","low","BREACH","potentially vulnerable"),f("zap","10109","info","Modern Web Application")]});
+  assert.match(html,/<span class="numero">5<\/span>/);
+  const order=["Um programa do site tem uma falha conhecida","O site não limita quais códigos podem rodar nele","A identificação do visitante está pouco protegida (1 de 2)"];
+  const at=order.map(t=>html.indexOf("<h4>"+t));assert.ok(at[0]>0&&at[0]<at[1]&&at[1]<at[2],String(at));
+  assert.match(html,/Quem fez o site resolve\. Mande esta mensagem:/);assert.match(html,/<h3>Sua hospedagem<\/h3>/);
+  const read=html.replace(/<style>.*?<\/style>/s,"").replace(/<details.*?<\/details>/gs,"").replace(/<div class="recado">.*?<\/div>/gs,"").split('id="action-plan"')[0];
+  assert.doesNotMatch(read,/\b(?:CSP|HSTS|TLS|CVE|Header|Cookie|zap|nuclei)\b/);
+});
+test("sem achados o relatório não promete segurança nem mostra parte vazia; falha pede nova auditoria",()=>{
+  const none=renderFriendlyHtml({...report,status:"completed",modules:[{tool:"zap",status:"ok",excerpt:""}],findings:[]});
+  assert.match(none,/Nenhuma auditoria encontra tudo/);assert.doesNotMatch(none,/href="#action-plan"|href="#findings"|site (?:está )?seguro/i);
+  const bad=renderFriendlyHtml({...report,status:"failed",modules:[{tool:"zap",status:"error",excerpt:""}],findings:[]});
+  assert.match(bad,/A auditoria não terminou/);assert.doesNotMatch(bad,/não apontaram nada/);
+});
