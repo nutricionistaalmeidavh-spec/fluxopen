@@ -10,8 +10,8 @@ import urllib.request
 KEY_PATH = "/.well-known/blindora-executor.json"
 CALLBACK_PATH = "/api/executor/callback"
 # sqlmap and Nikto are not offered here because of their commercial licensing terms.
-PASSIVE = ("zap", "subfinder", "httpx", "katana", "testssl", "email", "subdominios", "versoes")
-HOSTED = PASSIVE + ("nuclei", "zap-ativo", "ffuf", "feroxbuster")
+PASSIVE = ("zap", "subfinder", "httpx", "katana", "testssl", "email", "subdominios", "versoes", "segredos")
+HOSTED = PASSIVE + ("nuclei", "zap-ativo", "dados-abertos", "ffuf", "feroxbuster")
 MAX_BODY = 8192
 
 class Rejected(ValueError):
@@ -68,4 +68,5 @@ def verify(body, origins, load_key=fetch_public_key, now=None):
         raise Rejected("Ferramenta não disponível neste executor")
     if mode not in ("passive", "active") or (mode == "passive" and any(t not in PASSIVE for t in tools)):
         raise Rejected("Modo inválido")
-    return {key: order[key] for key in ("id", "url", "tools", "mode", "origin", "token")}
+    return {**{key: order[key] for key in ("id", "url", "tools", "mode", "origin", "token")},
+            "owned": mode == "active" and order.get("owned") is True}

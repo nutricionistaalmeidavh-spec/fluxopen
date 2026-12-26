@@ -35,8 +35,8 @@ TIMEOUTS = {"zap": 360, "nuclei": 300, "subfinder": 120, "httpx": 90,
             "katana": 180, "ffuf": 150, "feroxbuster": 180,
             "sqlmap": 240, "testssl": 360, "nikto": 210, "zap-ativo": 720}
 NATIVE_TIMEOUTS = {"nuclei": 900, "testssl": 900}
-# Only on the private executor. INTERNAL checks read public records and never contact the audited site.
-INTERNAL = ("email", "subdominios", "versoes")
+# Only on the private executor. INTERNAL checks are Python code of Blindora.
+INTERNAL = ("email", "subdominios", "versoes", "segredos", "dados-abertos")
 # Without explicit templates Nuclei exits immediately and used to look like a clean result.
 NUCLEI_FOLDERS = ("http/exposures", "http/misconfiguration", "http/takeovers", "http/cves/2025", "http/cves/2026")
 NUCLEI_REPOSITORY = "https://github.com/projectdiscovery/nuclei-templates.git"
@@ -67,7 +67,7 @@ def zap_plan(target, root):
 
 # Private executor: every check runs at the same time and the whole audit stops at this many seconds.
 BUDGET = {"passive": 105, "active": 285}
-AFTER = {"versoes": "httpx", "subdominios": "subfinder"}
+AFTER = {"versoes": "httpx", "subdominios": "subfinder", "dados-abertos": "segredos"}
 
 def command(tool, target, host):
     """Arguments are lists, never shells; scope remains the single input host."""
@@ -394,10 +394,14 @@ def excerpt(root, tool, stdout):
     log = (stdout or "")[-2000:]
     return (("Dados de " + filename + ":\n" + preview + "\n") if preview else "") + log
 
-def internal(tool, target, host, root):
+def internal(tool, target, host, root, owned=False):
     """Python checks of the private executor; findings go through the same path as the scanners."""
     from scanner import dns_checks
-    if tool == "email":
+    if tool in ("segredos", "dados-abertos"):
+        from scanner import open_data
+        status, findings, notes = (open_data.check_secrets(target, root) if tool == "segredos"
+                                   else open_data.check_open_data(target, root, owned))
+    elif tool == "email":
         status, findings, notes = dns_checks.email(host)
     elif tool == "subdominios":
         path = root / "subfinder.txt"
@@ -517,14 +521,14 @@ def execute_testssl(target, host, root, env, limit):
     return dict(tool="testssl", status="ok" if finished else "warning" if rows else "error", partial=not finished,
                 seconds=round(time.time() - began, 1), excerpt=note + excerpt(root, "testssl", ""))
 
-def execute(tool, target, host, root, native=False, env=None, limit=None):
-    """limit: seconds left in the audit (private executor)."""
+def execute(tool, target, host, root, native=False, env=None, limit=None, owned=False):
+    """owned: the customer confirmed that the database used by the site is theirs. limit: seconds left in the audit (private executor)."""
     if tool == "nuclei" and limit:
         return execute_nuclei(target, host, root, env, limit)
     began = time.time()
     if tool in INTERNAL:
         try:
-            status, notes = internal(tool, target, host, root)
+            status, notes = internal(tool, target, host, root, owned)
         except Exception as exc:  # A failed lookup must never look like a clean result.
             status, notes = "error", "Consulta não concluída: " + type(exc).__name__
         return dict(tool=tool, status=status, seconds=round(time.time() - began, 1), excerpt=notes[:8000])
@@ -605,7 +609,8 @@ def run_together(manifest, output, env, resolve, seconds):
                 normalize_target(url, resolve=True)
             # What others wait for finishes earlier, leaving time for the dependent check.
             margin = 25 if tool in AFTER.values() else 0
-            results[tool] = execute(tool, url, host, output, native=True, env=env, limit=max(1, end - margin - time.time()))
+            results[tool] = execute(tool, url, host, output, native=True, env=env, limit=max(1, end - margin - time.time()),
+                                    owned=manifest.get("owned") is True)
         except Exception as exc:  # One broken check never hides the others.
             results[tool] = dict(tool=tool, status="error", seconds=round(time.time() - began, 1),
                                  excerpt=str(exc)[:400] if isinstance(exc, ValueError) else "Falha: " + type(exc).__name__)

@@ -5,6 +5,7 @@ import {TERMS_VERSION} from "./legal.mjs";
 import {entitlement} from "./saas-plans.mjs";
 export const RELATIONS={owner:"Dono do site",employee:"Funcionário da empresa responsável",contractor:"Prestador de serviço contratado"};
 export const STATEMENT="Declaro que sou o responsável por este site ou que tenho autorização do responsável para este teste, e que respondo por essa informação.";
+export const DATA_STATEMENT="O banco de dados que o site usa (Supabase ou Firebase) é do responsável pelo site e pode ser consultado neste teste.";
 const YEAR=365*86400,RECORD_YEARS=5,MAX_FILE=1024*1024;
 const FILES={"application/pdf":[0x25,0x50,0x44,0x46],"image/png":[0x89,0x50,0x4e,0x47],"image/jpeg":[0xff,0xd8,0xff]};
 const line=(v,min,max,message)=>{const s=typeof v==="string"?v.trim():"";if(s.length<min||s.length>max||/[\x00-\x1f\x7f]/.test(s))fail(422,message);return s};
@@ -43,9 +44,9 @@ export async function requireTrust(env,user,pid,asset,url,mode){
  return d;
 }
 /** Evidence of who asked for each audit. It outlives the account for legal defence; see the privacy policy. */
-export async function recordAudit(env,user,d,{scan,url,mode,scheduled}){
+export async function recordAudit(env,user,d,{scan,url,mode,scheduled,owned}){
  const email=(await q(env,"SELECT email FROM saas_users WHERE id=?",user.id).first())?.email||"";
- await q(env,"INSERT INTO authorization_records(scan_id,account_id,email,host,url,mode,relation,responsible,reference,statement,terms_version,source,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",scan,user.workspace_id,email,new URL(url).hostname,url,mode,d.relation,d.responsible,d.reference,STATEMENT,TERMS_VERSION,scheduled?"schedule":"manual",now()).run();
+ await q(env,"INSERT INTO authorization_records(scan_id,account_id,email,host,url,mode,relation,responsible,reference,statement,terms_version,source,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",scan,user.workspace_id,email,new URL(url).hostname,url,mode,d.relation,d.responsible,d.reference,STATEMENT+(owned?" "+DATA_STATEMENT:""),TERMS_VERSION,scheduled?"schedule":"manual",now()).run();
 }
 export async function purgeTrust(env){
  const t=now();

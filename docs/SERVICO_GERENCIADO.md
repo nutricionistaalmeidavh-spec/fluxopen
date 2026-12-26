@@ -55,13 +55,15 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 | `email` | conservador | SPF, DMARC e domínios parecidos, só por DNS | Não confere DKIM |
 | `subdominios` | conservador | Subdomínio que aponta para endereço extinto, só por DNS | Não detecta páginas abandonadas no GitHub Pages ou no S3 |
 | `versoes` | conservador | Compara as versões que o site já mostra com as datas de endoflife.date. Envia só o nome do produto | Não vê versões escondidas |
+| `segredos` | conservador | Lê o código que o site entrega a qualquer visitante e procura chaves de servidor (Supabase `service_role`, Mercado Pago, Stripe, IA, Cloudflare e outras). O valor nunca sai do container | Só arquivos do próprio endereço |
+| `dados-abertos` | ativo | Tabelas do Supabase, coleções e banco do Firebase, rotas de API do próprio endereço e arquivos `.env`/`.dev.vars` que respondem sem login. Supabase e Firebase só com a confirmação de que o projeto é do responsável. Só conta registros ou lê nomes de campos; nunca grava | Só o que aparece no código do site; não testa usuário com login |
 | `zap-ativo` | ativo | SQL injection e XSS refletido em links e formulários GET, por até 3 minutos | Não envia formulários POST, não faz login e evita links de sair, excluir e cancelar |
 
 ## Tempo e cotas
 
 | | Rápida (`passive`) | Completa (`active`) |
 | --- | --- | --- |
-| Checagens | 8 | 11 |
+| Checagens | 9 | 13 |
 | Ferramentas param em | 105 s | 285 s |
 | Grátis | 1 a cada 30 dias | não |
 | Pro | 20 por mês | 10 por mês |

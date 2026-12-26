@@ -459,3 +459,28 @@ test("provedor do domínio: acha pela zona, é só uma dica e não libera audito
  env.SAAS_RESOLVE_NS=async()=>{throw Error("fora")};assert.deepEqual((await ask(env)).j,{zone:"",provider:""});
  const row=(await api(env,"projects/"+p.id+"/assets","GET",undefined,s)).j[0];assert.ok(!row.verified_at&&!row.challenge);
 });
+test("dados abertos: o banco só é consultado com a confirmação, que fica no registro",async t=>{
+ const {explain}=await import("../cloudflare/panel-guide.mjs"),{buildFriendlyReport}=await import("../cloudflare/friendly.mjs");
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ const start=x=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true,confirmActive:true,...x},a);
+ assert.equal((await start({ownsData:true})).status,201);
+ assert.ok(orders[0].tools.includes("segredos")&&!orders[0].tools.includes("dados-abertos"));
+ assert.equal(orders[0].owned,undefined,"a rápida nunca consulta banco");
+ await deliver(env,orders[0]);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ for(const ownsData of [true,"sim"]){
+  const r=await start({mode:"active",ownsData});assert.equal(r.status,201,JSON.stringify(r.j));const o=orders.at(-1);
+  assert.ok(o.tools.includes("dados-abertos"));assert.equal(o.owned,ownsData===true?true:undefined);
+  const saved=await env.DB.prepare("SELECT statement FROM authorization_records WHERE scan_id=?").bind(o.id).first();
+  assert.equal(saved.statement.includes("Supabase ou Firebase"),ownsData===true);await deliver(env,o);
+ }
+ const f=(tool,rule_id,severity,title)=>({tool,rule_id,severity,title,url:orders[0].url,description:""});
+ const found=[f("segredos","chave-stripe","critical","Chave secreta no código do site: Stripe"),f("dados-abertos","supabase-tabela-clientes","high","Qualquer pessoa pode ver a tabela clientes (12 registros)"),
+  f("dados-abertos","supabase-tabela-produtos","medium","Qualquer pessoa pode ver a tabela produtos (12 registros)"),f("dados-abertos","arquivo.env","critical","Arquivo de senhas aberto: .env")];
+ const titles=found.map(x=>explain(x.tool+"_"+x.rule_id,x).title);
+ assert.match(titles[0],/chave secreta/);assert.match(titles[1],/não entrou/);assert.match(titles[3],/arquivo com senhas/);
+ const friendly=buildFriendlyReport({id:orders[0].id,url:orders[0].url,mode:"active",status:"completed",modules:[],findings:found}),text=JSON.stringify(friendly);
+ assert.match(text,/Trocar a chave no serviço hoje/);assert.match(text,/Ligar o RLS/);assert.match(text,/catálogo de produtos/);assert.match(text,/Tirar o arquivo do ar/);
+ assert.doesNotMatch(text,/Alerta técnico para validação/);
+});
