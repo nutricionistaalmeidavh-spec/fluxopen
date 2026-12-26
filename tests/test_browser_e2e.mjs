@@ -127,7 +127,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
    const q=route.request(),res=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);
    await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
   });
-  await page.goto(origin+"/saas#plano-pro");
+  await page.goto(origin+"/saas?site=padaria-aurora.com.br#plano-pro");
   await page.locator("#signupName").waitFor();
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
   assert.equal(await page.locator("#loginForm").isVisible(),false);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/cadastro.png"});
@@ -137,7 +137,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#quickSite").waitFor();
   await open(page,"plano");await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
   assert.match(await page.locator("#plans li.wanted").textContent(),/^Pro/);
-  await open(page,"inicio");await page.locator("#quickSite").fill("padaria-aurora.com.br");await page.locator("#quickForm button").click();
+  await open(page,"inicio");assert.equal(await page.locator("#quickSite").inputValue(),"padaria-aurora.com.br");assert.equal(new URL(page.url()).search,"");await page.locator("#quickForm button").click();
   await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
   await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
   await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");

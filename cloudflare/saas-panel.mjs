@@ -39,6 +39,9 @@ const $=x=>document.getElementById(x);let csrf="",adminCsrf="",pid="",role="",me
 const GUIDE=${json(guideData())},PLATES=${json(PLATES)},ICONS=${json(ICONS)};
 const oauthQuery=new URLSearchParams(location.search);
 if(oauthQuery.has("state"))history.replaceState(null,"",location.pathname);
+// Address typed on artisys.dev: only fills the field, the person still has to press Continuar. Kept in the tab until used.
+const cameWith=(oauthQuery.get("site")||"").trim().slice(0,253);
+try{if(cameWith){sessionStorage.setItem("blindora-site",cameWith);history.replaceState(null,"",location.pathname+location.hash)}$("quickSite").value=sessionStorage.getItem("blindora-site")||cameWith}catch{$("quickSite").value=cameWith}
 const githubControls=document.createElement("div"),githubChoices=document.createElement("ul");
 $("connections").before(githubControls,githubChoices);
 const LEVEL={critical:"Crítica",high:"Alta",medium:"Média",low:"Baixa",info:"Informativa",warning:"A confirmar"},STATE={open:"Aberto",reviewing:"Em revisão",closed:"Encerrado",accepted_risk:"Risco aceito",resolved_manual:"Resolvido",queued:"Na fila",running:"Em andamento",completed:"Concluída",completed_with_errors:"Terminou, mas parte não rodou",failed:"Falhou",rejected:"Não começou",error:"não rodou",skipped:"não se aplica",timeout:"tempo esgotado",ok:"conferido",warning:"conferido, com avisos"},ROLE={owner:"Responsável",member:"Colaborador",viewer:"Somente leitura"},PLAN={core:"Grátis",pro:"Pro",agency:"Agência"},KIND={web:"Site",repository:"Repositório"},ENV={production:"Produção",staging:"Homologação",development:"Desenvolvimento"};
@@ -408,7 +411,7 @@ $("quickForm").onsubmit=run(async()=>{
  let url;try{url=new URL(raw)}catch{throw Error("Confira o endereço do site. Exemplo: minhaloja.com.br")}
  let p=state.projects.find(x=>x.id===pid);
  if(!p){p=await api("projects","POST",{name:url.hostname});await projects();await openProject(p)}
- await api("projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:url.href});$("quickSite").value="";
+ await api("projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:url.href});$("quickSite").value="";try{sessionStorage.removeItem("blindora-site")}catch{}
  await Promise.all([refresh(),loadOverview()]);location.hash="#sites";setTimeout(()=>$("confirmar").scrollIntoView({block:"start"}),60);
 });
 function showWanted(){if(wantedPlan&&config.checkout&&role==="owner"){location.hash="#plano";$("plans").before(el("p","Conta pronta. Para liberar o plano escolhido, toque em Contratar.","chamada"));setTimeout(()=>document.querySelector("#plans .wanted")?.scrollIntoView({block:"center"}),50)}}
