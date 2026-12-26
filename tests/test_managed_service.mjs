@@ -445,3 +445,17 @@ test("the domain code is kept for a week and comes back with the site list",asyn
  assert.equal(await list(),c.value);assert.ok(c.expires>Date.now()/1000+6*86400);
  await env.DB.prepare("UPDATE saas_authorizations SET expires=1").bind().run();assert.equal(await list(),null);
 });
+
+test("provedor do domínio: acha pela zona, é só uma dica e não libera auditoria",async()=>{
+ const {findProvider,providerSteps}=await import("../cloudflare/dns-provider.mjs");
+ const zones={"loja.com.br":["a.sec.dns.br."],"x.com":["NS01.domaincontrol.com"],"y.com":["ana.ns.cloudflare.com."],"z.com":["ns1.evil-dns-parking.com"]},look=async z=>zones[z]||[];
+ assert.deepEqual(await findProvider("www.loja.com.br",look),{zone:"loja.com.br",provider:"registrobr"});
+ assert.equal((await findProvider("x.com",look)).provider,"godaddy");assert.equal((await findProvider("app.y.com",look)).provider,"cloudflare");
+ assert.deepEqual(await findProvider("z.com",look),{zone:"z.com",provider:""});assert.deepEqual(await findProvider("nada.com",look),{zone:"",provider:""});
+ for(const p of Object.values(providerSteps()))assert.ok(p.name&&p.steps.length===4);
+ const env={...fixture(),SAAS_RESOLVE_NS:look},s=await account(env,"a@e.com"),p=(await api(env,"projects","POST",{name:"P"},s)).j,a=(await api(env,"projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:"https://www.loja.com.br/"},s)).j;
+ const ask=e=>api(e,"projects/"+p.id+"/authorization","POST",{assetId:a.id,action:"provider"},s);
+ assert.deepEqual((await ask(env)).j,{zone:"loja.com.br",provider:"registrobr"});
+ env.SAAS_RESOLVE_NS=async()=>{throw Error("fora")};assert.deepEqual((await ask(env)).j,{zone:"",provider:""});
+ const row=(await api(env,"projects/"+p.id+"/assets","GET",undefined,s)).j[0];assert.ok(!row.verified_at&&!row.challenge);
+});

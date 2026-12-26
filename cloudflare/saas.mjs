@@ -1,3 +1,4 @@
+import {findProvider} from "./dns-provider.mjs";
 import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryRequest} from "./saas-mail.mjs";
 import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
@@ -89,12 +90,17 @@ async function authorization(env,user,pid,b){
  if(!asset||asset.kind!=="web")fail(404,"Ativo web não encontrado");
  const host=new URL(asset.locator).hostname;
  if(!/^[a-z0-9.-]+$/.test(host)||!host.includes(".")||/^[0-9.]+$/.test(host)||/\.(local|internal|localhost|test|invalid|example)$/.test(host))fail(422,"Domínio público obrigatório");
- const name="_fluxopen-verification."+host;
+ const name="_blindora."+host;
  if(b.action==="challenge"){
-  const declared=readDeclaration(b),reference=declared.reference,value="fluxopen="+random(),expires=now()+7*86400;
+  const declared=readDeclaration(b),reference=declared.reference,value="blindora="+random(),expires=now()+7*86400;
   await saveDeclaration(env,user,pid,b.assetId,declared).run();
   await db(env,"INSERT INTO saas_authorizations(workspace_id,project_id,asset_id,challenge,reference,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET challenge=excluded.challenge,reference=excluded.reference,verified_at=0,expires=excluded.expires",user.workspace_id,pid,b.assetId,value,reference,expires).run();
   return json({name,value,expires});
+ }
+ // A hint for the steps on screen: when the lookup fails, the panel shows the general steps.
+ if(b.action==="provider"){
+  const lookup=typeof env.SAAS_RESOLVE_NS==="function"?env.SAAS_RESOLVE_NS:zone=>dnsAnswers(env,zone,"NS",2);
+  try{return json(await findProvider(host,lookup))}catch{return json({zone:"",provider:""})}
  }
  if(b.action!=="verify")fail(422,"Ação inválida");
  const proof=await db(env,"SELECT challenge,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,b.assetId).first();
@@ -105,19 +111,18 @@ async function authorization(env,user,pid,b){
  if(Number(saved.meta?.changes)!==1)fail(409,"Desafio alterado; tente novamente");
  return json({verified:true,validUntil:expires,note:"Prova de controle DNS; não substitui autorização legal."});
 }
+// Operator-configured DNS resolver only; no fetch to a customer-supplied host.
+async function dnsAnswers(env,name,type,code){
+ const resolver=new URL(env.SAAS_DNS_RESOLVER||"https://cloudflare-dns.com/dns-query");
+ if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
+ resolver.searchParams.set("name",name);resolver.searchParams.set("type",type);
+ const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"manual",signal:AbortSignal.timeout(5000)});
+ if(!res.ok)fail(502,"Falha na resolução DNS");
+ const payload=await res.json();return (Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===code).map(a=>String(a.data));
+}
 async function dnsProof(env,host,challenge){
- const name="_fluxopen-verification."+host;
- let values;
- if(typeof env.SAAS_RESOLVE_TXT==="function")values=await env.SAAS_RESOLVE_TXT(name);
- else {
-  // Operator-configured DNS resolver only; no fetch to a customer-supplied host.
-  const resolver=new URL(env.SAAS_DNS_RESOLVER||"https://cloudflare-dns.com/dns-query");
-  if(resolver.protocol!=="https:"||resolver.username||resolver.password)fail(503,"Resolvedor inválido");
-  resolver.searchParams.set("name",name);resolver.searchParams.set("type","TXT");
-  const res=await fetch(resolver,{headers:{Accept:"application/dns-json"},redirect:"manual",signal:AbortSignal.timeout(5000)});
-  if(!res.ok)fail(502,"Falha na resolução DNS");
-  const payload=await res.json();values=(Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===16).map(a=>String(a.data).replace(/"\s*"/g,"").replace(/^"|"$/g,""));
- }
+ const name="_blindora."+host;
+ const values=typeof env.SAAS_RESOLVE_TXT==="function"?await env.SAAS_RESOLVE_TXT(name):(await dnsAnswers(env,name,"TXT",16)).map(x=>x.replace(/"\s*"/g,"").replace(/^"|"$/g,""));
  return Array.isArray(values)&&values.includes(challenge);
 }
 /** Before every managed audit, manual or scheduled: the same TXT record must still be published now. */

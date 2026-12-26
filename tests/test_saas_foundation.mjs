@@ -143,7 +143,7 @@ test("authorization requires an actual matching DNS proof and stays tenant scope
  const challenge=await (await req(env,path,"POST",{assetId:asset.id,action:"challenge",relation:"employee",responsible:"Site owner",reference:"Authorized by system owner"},a)).json();
  env.SAAS_RESOLVE_TXT=async()=>["wrong"];
  assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,422);
- env.SAAS_RESOLVE_TXT=async name=>{assert.equal(name,"_fluxopen-verification.example.org");return [challenge.value]};
+ env.SAAS_RESOLVE_TXT=async name=>{assert.equal(name,"_blindora.example.org");return [challenge.value]};
  assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},a)).status,200);
  assert.equal((await req(env,path,"POST",{assetId:asset.id,action:"verify"},b)).status,404);
 });
