@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
+import worker from "../cloudflare/worker.mjs";
+import {sqliteBinding} from "../ops/local_workspace.mjs";
 import {PANEL_HTML} from "../cloudflare/panel.mjs";
 import {renderFriendlyHtml,buildFriendlyReport} from "../cloudflare/friendly.mjs";
 
@@ -127,7 +129,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
    const q=route.request(),res=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);
    await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
   });
-  await page.goto(origin+"/saas#plano-pro");
+  await page.goto(origin+"/saas?site=padaria-aurora.com.br#plano-pro");
   await page.locator("#signupName").waitFor();
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
   assert.equal(await page.locator("#loginForm").isVisible(),false);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/cadastro.png"});
@@ -135,9 +137,9 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#message").getByText(/fácil de adivinhar/).waitFor();await page.locator("#signupPassword").fill("pao-de-queijo-7");
   await page.locator("#signupForm button").click();
   await page.locator("#quickSite").waitFor();
-  await open(page,"plano");await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
+  await open(page,"plano");await page.locator("#usage").getByText(/Auditoria grátis: disponível/).waitFor();
   assert.match(await page.locator("#plans li.wanted").textContent(),/^Pro/);
-  await open(page,"inicio");await page.locator("#quickSite").fill("padaria-aurora.com.br");await page.locator("#quickForm button").click();
+  await open(page,"inicio");assert.equal(await page.locator("#quickSite").inputValue(),"padaria-aurora.com.br");assert.equal(new URL(page.url()).search,"");await page.locator("#quickForm button").click();
   await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
   await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
   await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});assert.equal(await page.locator("#authDeclare").isVisible(),false);await page.getByRole("button",{name:"Eu mesmo"}).click();await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
@@ -201,5 +203,32 @@ test("painel do dono: mesma base visual, escolha preservada e decisões dos clie
     await page.locator('[data-view="history"]').click();await page.locator("[data-scan]:visible").click();
     await page.getByText("Ver evidências e detalhes técnicos").first().click();await page.locator("#syncDetail").click();await page.waitForTimeout(200);assert.equal(await page.locator("#detailContent details[open]").count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+  }finally{await browser.close()}
+});
+
+test("Clientes abre com a sessão de dono, sem pedir o login de cliente",async()=>{
+  const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long"},origin="https://fluxopen.test";
+  const login=await worker.fetch(new Request(origin+"/api/login",{method:"POST",headers:{"content-type":"application/json",origin},body:JSON.stringify({password:env.ADMIN_PASSWORD})}),env),[name,value]=login.headers.get("set-cookie").split(";")[0].split("=");
+  const browser=await chromium.launch({headless:true});
+  try{
+    const open=async(path,owner)=>{const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage();
+      await page.route(origin+"/**",async route=>{const q=route.request(),r=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);await route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())})});
+      if(owner)await context.addCookies([{name,value,domain:"fluxopen.test",path:"/",secure:true}]);await page.goto(origin+path);return page};
+    const page=await open("/saas#admin",true);
+    await page.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await page.locator("#login").isVisible(),false);
+    await page.getByText("Criar conta para um cliente").click();await page.locator("#orgName").fill("Padaria");await page.locator("#orgEmail").fill("ana@example.org");await page.locator("#orgPassword").fill("uma-senha-bem-longa-1");await page.locator("#provisionForm button").click();
+    await page.locator("#organizationList").getByText("Padaria").waitFor();await page.locator("#organizationList").getByRole("button",{name:"Plano e cobranças"}).click();
+    assert.equal(await page.locator("#planWorkspace option:checked").textContent(),"Padaria · ana@example.org");
+    assert.equal((await page.locator("#provision").innerText()).match(/[0-9a-f]{8}-[0-9a-f]{4}-/),null);
+    await page.locator("#planChoice").selectOption("pro");await page.locator("#adminPlan button").click();await page.locator("#organizationList").getByText("Pro ·").waitFor();
+    await page.locator("#billingDescription").fill("Implantação");await page.locator("#billingAmount").fill("450");await page.locator("#billingDue").fill("2027-01-10");await page.locator("#billingAdmin button").first().click();await page.locator("dialog").getByRole("button",{name:"Registrar"}).click();await page.locator("#adminBills").getByText("Implantação").waitFor();
+    assert.equal(await page.locator("#adminPlan").isVisible(),true);
+    assert.equal(await page.locator("#voltaDono").getAttribute("href"),"/");assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const expired=await open("/saas#admin",false);await expired.getByText("Sua sessão de dono terminou").waitFor();assert.equal(await expired.locator("#login").isVisible(),false);assert.equal(await expired.locator("#provision").isVisible(),false);
+    const direct=await open("/saas",true);await direct.getByText("Você entrou como dono").click();await direct.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await direct.locator("#login").isVisible(),false);
+    // The owner may also use a customer account: the shortcut stays under "Mais".
+    const both=await open("/saas",true);await both.locator("#linkDono").waitFor();await both.locator("#email").fill("ana@example.org");await both.locator("#password").fill("uma-senha-bem-longa-1");await both.locator("#loginForm button").click();await both.locator("#workspace").waitFor();
+    await both.locator('#dock a[href="#mais"]').click();await both.locator("#linkAdmin").click();await both.locator("#organizationList").getByText("Padaria").waitFor();
+    const customer=await open("/saas",false);await customer.locator("#loginForm").waitFor();await customer.waitForTimeout(300);assert.equal(await customer.locator("#linkDono").isVisible(),false);
   }finally{await browser.close()}
 });

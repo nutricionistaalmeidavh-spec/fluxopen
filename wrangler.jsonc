@@ -25,7 +25,10 @@
       "ai": { "binding": "AI" },
       "triggers": { "crons": ["* * * * *"] },
       "d1_databases": [{ "binding": "DB", "database_name": "fluxopen-security", "database_id": "6ef661d0-de4b-4ac3-b365-609fc8713cd4" }],
+      // Mesmo serviço e remetente já usados nos outros sistemas da ArtiSys. Homologação não envia e-mail.
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["contato@artisys.dev"] }],
       "vars": {
+        "EMAIL_FROM": "contato@artisys.dev",
         "SAAS_ENABLED": "1",
         "SAAS_SIGNUP": "1",
         // Endereço público dos clientes. O domínio é ligado ao Worker na Cloudflare (Domains & Routes).

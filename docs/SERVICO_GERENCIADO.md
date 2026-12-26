@@ -20,7 +20,9 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 | `SITE_ORIGIN` | Endereço público dos clientes (página de venda na raiz e `/saas`). O painel do dono não abre nele |
 | `PUBLIC_ORIGIN` | Endereço do painel, usado no monitoramento automático |
 | `SAAS_SIGNUP` | `1` abre o cadastro público. Desligado por padrão |
-| `SAAS_DAILY_SCAN_LIMIT` | Teto diário de auditorias de todos os clientes (padrão 60), protege o custo do Modal |
+| `SAAS_DAILY_SCAN_LIMIT` | Teto diário de auditorias dos clientes que pagam, somados (padrão 150) |
+| `SAAS_DAILY_FREE_LIMIT` | Teto diário das contas grátis, somadas (padrão 30). Separado para não travar quem paga |
+| `EMAIL` (binding `send_email`) e `EMAIL_FROM` | E-mails pela Cloudflare: confirmação, senha, algo novo na auditoria automática, resposta de testes ativos e avisos ao dono (`LEGAL_EMAIL`). Sem eles, vale o relay SMTP de `ops/mail_relay.py`, que só envia confirmação, senha e resumo |
 | `AI` (binding) e `AI_MODEL` | Assistente no Workers AI. Padrão `@cf/zai-org/glm-4.7-flash` |
 | `LEGAL_NAME`, `LEGAL_DOCUMENT`, `LEGAL_EMAIL` | Identificação nos termos e na política de privacidade |
 | `MP_ACCESS_TOKEN` (secret) | Cobrança por Pix ou cartão no Mercado Pago, um mês por pagamento, sem renovação automática. O painel confere os pagamentos a cada minuto; não precisa de webhook. Tem prioridade sobre o Asaas |
@@ -41,8 +43,35 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 
 ## Limites conhecidos
 - A verificação de DNS antes de cada scanner não impede redirecionamentos para outros endereços. O container do Modal não tem acesso a redes internas suas.
-- Nuclei usa exposições, configurações incorretas, takeovers e CVEs de 2025 e 2026, a 10 requisições por segundo, por até 15 minutos.
+- Nuclei usa exposições, configurações incorretas, takeovers, CVEs de 2025 e 2026 e as CVEs mais antigas marcadas como exploradas em ataques reais (lista KEV), a 10 requisições por segundo, dentro do limite de tempo. Os testes são baixados a cada auditoria; a cópia da imagem só entra se o download falhar. Testes sem assinatura do projeto Nuclei não rodam.
+- A auditoria conservadora não envia formulários nem abre links de sair, excluir ou cancelar.
+- O Nuclei roda só no site cadastrado, não nos subdomínios encontrados.
 - As credenciais dos coletores vencem em 30 dias e precisam ser renovadas.
+
+## Verificações próprias
+
+| Módulo | Tipo | O que faz | Limite |
+| --- | --- | --- | --- |
+| `email` | conservador | SPF, DMARC e domínios parecidos, só por DNS | Não confere DKIM |
+| `subdominios` | conservador | Subdomínio que aponta para endereço extinto, só por DNS | Não detecta páginas abandonadas no GitHub Pages ou no S3 |
+| `versoes` | conservador | Compara as versões que o site já mostra com as datas de endoflife.date. Envia só o nome do produto | Não vê versões escondidas |
+| `zap-ativo` | ativo | SQL injection e XSS refletido em links e formulários GET, por até 3 minutos | Não envia formulários POST, não faz login e evita links de sair, excluir e cancelar |
+
+## Tempo e cotas
+
+| | Rápida (`passive`) | Completa (`active`) |
+| --- | --- | --- |
+| Checagens | 8 | 11 |
+| Ferramentas param em | 105 s | 285 s |
+| Grátis | 1 a cada 30 dias | não |
+| Pro | 20 por mês | 10 por mês |
+| Agência | 100 por mês | 50 por mês |
+
+As checagens rodam ao mesmo tempo (`BUDGET` em `scanner/runner.py`). O que parar no limite fica marcado no relatório. O Nuclei testa primeiro as falhas exploradas em ataques reais (KEV) e usa o resto do tempo nas demais.
+
+A automática é rápida e não desconta da cota: Pro toda semana; Agência todo dia em até 5 sites e toda semana nos outros. Se o cliente marcar falhas conhecidas e o site estiver liberado, uma vez por semana ela roda também o Nuclei e desconta uma completa. Sem liberação ou sem cota, a rápida continua e o painel avisa. Se já houver outra auditoria rodando ou o teto do dia for atingido, tenta de novo em 10 minutos.
+
+**Ordem de publicação:** publique o executor no Modal **antes** da `main`. O executor novo aceita pedidos do painel antigo, mas o antigo recusa os módulos novos.
 
 ## Autorização, denúncias e bloqueios
 

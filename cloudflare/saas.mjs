@@ -147,7 +147,7 @@ export async function createReport(env,user,pid,b){
  await db(env,"INSERT INTO saas_reports(workspace_id,project_id,id,asset_id,commit_sha,modules,provenance,created,created_by) VALUES (?,?,?,?,?,?,?,?,?)",user.workspace_id,pid,rid,assetId,commit,JSON.stringify(modules),provenance,now(),user.id).run();
  return json({id:rid,provenance},201);
 }
-const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","blindora"]);
+const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","email","subdominios","versoes","zap-ativo","blindora"]);
 // Reports exported by Blindora Local 1.0.0 used Portuguese levels and Windows paths.
 const legacyLevel={Alta:"high",Revisar:"medium"};
 function compatible(f){return f?.tool==="Blindora"&&typeof f.location==="string"?{...f,tool:"blindora",severity:legacyLevel[f.severity]||f.severity,location:f.location.replace(/\\/g,"/")}:f}

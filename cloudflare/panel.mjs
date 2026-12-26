@@ -47,7 +47,7 @@ ${OWNER_CSS}</style>
 <header id="hero"><div id="marca"><strong>Blindora</strong><span id="backendbadge">Conectando</span></div>
 <div id="placar"><span id="numero"></span><h1 id="frase">Painel do dono</h1></div>
 <div id="bloco" aria-hidden="true">${BLOCK}</div>
-<nav id="dock" class="nav" aria-label="Navegação principal"><button type="button" data-view="dashboard" class="active" aria-current="page">Auditar</button><button type="button" data-view="history">Execuções</button><button type="button" data-view="targets">Alvos</button><a id="clientes" class="hide" href="/saas">Clientes<span id="esperaN"></span></a></nav></header>
+<nav id="dock" class="nav" aria-label="Navegação principal"><button type="button" data-view="dashboard" class="active" aria-current="page">Auditar</button><button type="button" data-view="history">Execuções</button><button type="button" data-view="targets">Alvos</button><a id="clientes" class="hide" href="/saas#admin">Clientes<span id="esperaN"></span></a></nav></header>
 <main id="folha">
 <section id="loginback">
   <form id="loginform">
@@ -65,7 +65,7 @@ ${OWNER_CSS}</style>
 </section>
 <div id="application">
   <section class="view active" id="view-dashboard">
-    <a id="espera" class="linha grande alta hide" href="/saas"><strong></strong><span>Autorizações e denúncias ficam em Clientes</span></a>
+    <a id="espera" class="linha grande alta hide" href="/saas#admin"><strong></strong><span>Autorizações e denúncias ficam em Clientes</span></a>
     <div class="intro"><div><h1>Nova auditoria</h1><p>Escolha o alvo e as ferramentas. Tudo entra no mesmo relatório.</p></div></div>
     <div id="newscan"><form id="scanform">
         <label for="scanTarget">Alvo autorizado</label><select id="scanTarget" required><option value="">Cadastre um alvo primeiro</option></select>

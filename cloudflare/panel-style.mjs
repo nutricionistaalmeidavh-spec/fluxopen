@@ -7,7 +7,7 @@ export const BLOCK=`${[5,4,3,2,1,0].map(plate).join("")}<svg id="luz" width="340
 export const PANEL_CSS=`@font-face{font-family:Bricolage;src:url(/blindora/fonte.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{color-scheme:light;--ink:#171b20;--soft:#505c69;--line:#d0d8e1;--paper:#fff;--mist:#e6ebf1;--row:#f0f3f7;--deep:#1c2127;--night:#12161a;--brand:#3d5a78;--sun:#a9c7e8;--focus:#4f8fd6;--red:#a61b29;--red-soft:#fdeaec;--amber:#8a4b00;--amber-soft:#fff1dc;--low:#56687b;--green:#14693f;--green-soft:#e4f5eb;--out:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.3,1.45,.5,1)}
 *,*:before,*:after{box-sizing:border-box}
-body{margin:0;background:var(--deep);color:var(--ink);font:400 17px/1.55 Bricolage,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;overflow-x:clip;background:var(--deep);color:var(--ink);font:400 17px/1.55 Bricolage,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 .hide,section[data-tela]:not(.on){display:none!important}
 h1,h2,h3,h4{margin:0;overflow-wrap:anywhere;text-wrap:balance;font-weight:700}
 h1{font-size:40px;line-height:1.04;letter-spacing:-.035em;margin-bottom:18px}
@@ -22,7 +22,7 @@ label:has(>input[type=checkbox]){padding-left:34px;font-weight:400;color:var(--s
 input,select,textarea{width:100%;max-width:100%;min-height:52px;padding:12px 14px;border:1px solid #8596a8;border-radius:12px;background:#fff;color:var(--ink);font:inherit;transition:border-color .2s}
 input:hover,select:hover,textarea:hover{border-color:var(--brand)}
 textarea{resize:vertical}input[type=checkbox]{float:left;width:22px;height:22px;min-height:0;margin:2px 0 0 -34px;accent-color:var(--brand)}
-input[type=file]{padding:11px}
+input[type=file]{padding:11px}input[type=date]{-webkit-appearance:none;appearance:none;min-width:0}
 form{max-width:620px}
 button,.botao{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:48px;margin:12px 8px 0 0;padding:10px 18px;border:1px solid var(--brand);border-radius:12px;background:transparent;color:var(--brand);font:inherit;font-weight:600;line-height:1.25;text-decoration:none;cursor:pointer;overflow-wrap:anywhere;transition:background .2s,color .2s,scale .2s var(--out)}
 button:hover,.botao:hover{background:var(--mist)}button:active,.botao:active{scale:.98}
@@ -93,7 +93,7 @@ section[data-tela].on{animation:sobe .6s var(--out)}
 #suggestions button{display:flex;width:100%;min-height:58px;margin:8px 0 0;padding:12px 16px;justify-content:flex-start;border:0;background:var(--row);color:var(--ink);text-align:left}#suggestions button:hover{background:var(--mist)}
 /* Coming from the sales page to sign up: the form goes first */
 .novo #loginForm,.novo #login>h2,.novo #login>details:not(#signupBox){display:none}body:not(.novo) #haveAccount{display:none}.novo #login{display:flex;flex-direction:column}.novo #signupBox{order:-1;margin:0 0 28px;padding-bottom:28px;border-top:0;border-bottom:1px solid var(--line)}.novo #signupBox>summary{min-height:0;padding:0;list-style:none;font-size:27px;font-weight:700;letter-spacing:-.028em;line-height:1.1}.novo #signupBox>summary::-webkit-details-marker{display:none}
-#login~#provision{margin-top:44px;padding-top:28px;border-top:1px solid var(--line)}
+#linkDono{margin:0 0 30px}.bloco2{margin-top:44px}#telaAdmin #voltaDono{display:none}#provision h3{margin:22px 0 0;font-size:19px}
 #rodape{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:16px}#rodape a{display:inline-block;padding:10px 16px 10px 0}
 /* Navigation */
 #dock{position:fixed;z-index:5;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr 1.25fr 1fr 1fr;align-items:center;gap:2px;padding:8px 8px calc(10px + env(safe-area-inset-bottom));background:var(--deep)}

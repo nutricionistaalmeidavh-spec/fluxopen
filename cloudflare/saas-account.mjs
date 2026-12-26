@@ -1,4 +1,5 @@
 // Self-service account: sign-up, password, team, export and deletion of the customer's own data.
+import {welcome} from "./saas-mail.mjs";
 import {q,now,fail,random,passwordHash,equal,batch,permit} from "./saas-core.mjs";
 import {TERMS_VERSION} from "./legal.mjs";
 import {weakPassword} from "./password.mjs";
@@ -15,6 +16,7 @@ export async function signup(env,req,{email,name,password,terms}){
   q(env,"INSERT INTO saas_users(id,workspace_id,email,salt,password_hash,role,created) VALUES(?,?,?,?,?,'owner',?)",u,w,email,salt,hash,t),
   q(env,"INSERT INTO saas_terms(user_id,version,accepted) VALUES(?,?,?)",u,TERMS_VERSION,t)
  ]);
+ await welcome(env,{id:u,workspace_id:w});
  return u;
 }
 async function confirmPassword(env,user,password){
@@ -47,7 +49,7 @@ export async function removeMember(env,user,id){
  return {ok:true};
 }
 // Children first: foreign keys are enforced.
-const projectTables=["saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_site_declarations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
+const projectTables=["saas_schedule_known","saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_site_declarations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
 export async function removeProject(env,user,project,b){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  if(b.confirm!==project.name)fail(422,"Digite o nome do projeto para confirmar");

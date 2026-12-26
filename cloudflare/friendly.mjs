@@ -17,6 +17,11 @@ function allowedURL(value,originHost){
 }
 function kbFor(id,raw){
   const known=KNOWLEDGE[id];
+  // One entry per product: the title keeps the product and version seen by the scanner.
+  if(!known&&String(id).startsWith("versoes_sem-suporte-"))return {title:truncate(raw?.title,140),priority:"alta",
+    description:"O próprio site mostra que usa uma versão que não recebe mais correções de segurança. Alguns servidores corrigem falhas sem mudar o número da versão.",
+    impact:"Falhas descobertas depois do fim do suporte podem ficar abertas.",
+    recommendation:"Confirmar a versão com quem cuida do servidor, fazer backup e atualizar para uma versão com suporte."};
   return known||{
     title:"Alerta técnico para validação ("+truncate(raw?.title||id,85)+")",
     priority:"revisar",
@@ -130,6 +135,8 @@ export function buildFriendlyReport(report){
   if(hasZapPartial)caveats.push("As evidências da conferência das páginas (ZAP) são parciais: o resultado completo falhou e os avisos em texto foram recuperados.");
   if(knownSubdomains.size)caveats.push("Os outros endereços encontrados (subdomínios) não foram auditados.");
   if(modules.some(m=>m.status==="skipped"))caveats.push("Algumas conferências não se aplicavam a este site e não rodaram.");
+  const cut=modules.filter(m=>m.partial===true).length;
+  if(cut)caveats.push((cut===1?"Uma conferência parou":cut+" conferências pararam")+" no limite de tempo. Os testes mais importantes rodam primeiro, mas parte dos outros ficou de fora.");
   if(failed)caveats.push("Uma ou mais conferências não terminaram. Para elas, não há resultado.");
   const priorityCount=list.filter(x=>x.priority==="alta").length;
   return{

@@ -1,5 +1,6 @@
 // Who may audit a site: declaration by the customer, approval of active tests, abuse reports and blocks.
 import {q,now,fail,batch,permit} from "./saas-core.mjs";
+import {notifyDecision,notifyOwner} from "./saas-mail.mjs";
 import {TERMS_VERSION} from "./legal.mjs";
 import {entitlement} from "./saas-plans.mjs";
 export const RELATIONS={owner:"Dono do site",employee:"Funcionário da empresa responsável",contractor:"Prestador de serviço contratado"};
@@ -31,6 +32,7 @@ export async function hostBlocked(env,host){
  const parts=host.split("."),names=parts.slice(0,-1).map((_,i)=>parts.slice(i).join("."));
  return !!await q(env,"SELECT value FROM abuse_blocks WHERE kind='host' AND value IN ("+names.map(()=>"?").join(",")+") LIMIT 1",...names).first();
 }
+export const activeApproved=async(env,w,pid,asset)=>(await declaration(env,w,pid,asset))?.active_status==="approved";
 /** Runs before every customer audit, manual or scheduled. Returns the declaration that supports it. */
 export async function requireTrust(env,user,pid,asset,url,mode){
  if(await accountBlocked(env,user.workspace_id))fail(403,"Esta conta está suspensa. Fale com o atendimento");
@@ -69,6 +71,7 @@ export async function requestActive(env,user,pid,b,ensureDomain){
  if(d.relation==="contractor"&&!file&&!d.file_name)fail(422,"Prestador precisa anexar a autorização por escrito do responsável");
  await ensureDomain(env,user,pid,asset);
  await q(env,"UPDATE saas_site_declarations SET active_status='pending',decision_note=NULL,requested=?,file_name=COALESCE(?,file_name),file_type=COALESCE(?,file_type),file_data=COALESCE(?,file_data) WHERE workspace_id=? AND project_id=? AND asset_id=?",now(),file?.name??null,file?.type??null,file?.data??null,...key(user,pid,asset.id)).run();
+ await notifyOwner(env,"request",new URL(asset.locator).hostname);
  return {status:"pending"};
 }
 export async function adminTrust(env){
@@ -86,6 +89,8 @@ export async function decideActive(env,b){
  const r=await q(env,"UPDATE saas_site_declarations SET active_status=?,decision_note=?,decided=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND active_status='pending' AND requested=?",b.approve?"approved":"refused",note,now(),String(b.workspaceId||""),String(b.projectId||""),String(b.assetId||""),Number(b.requested)||0).run();
  // "requested" ties the decision to the request that was on screen.
  if(Number(r.meta?.changes)!==1)fail(409,"O pedido mudou. Atualize a lista e confira de novo");
+ const d=await q(env,"SELECT d.declared_by,a.locator FROM saas_site_declarations d JOIN saas_assets a ON a.workspace_id=d.workspace_id AND a.project_id=d.project_id AND a.id=d.asset_id WHERE d.workspace_id=? AND d.project_id=? AND d.asset_id=?",b.workspaceId,b.projectId,b.assetId).first();
+ if(d)await notifyDecision(env,{user:d.declared_by,host:new URL(d.locator).hostname,approved:b.approve,note});
  return {ok:true};
 }
 export async function authorizationFile(env,p){
@@ -116,4 +121,5 @@ export async function fileReport(env,req){
  if(message.length<15||message.length>2000)fail(422,"Conte o que aconteceu em pelo menos 15 caracteres");
  if(!await permit(env,"abuse:"+String(req.headers.get("cf-connecting-ip")||"unknown"),5))fail(429,"Muitas denúncias deste endereço. Tente em uma hora");
  await q(env,"INSERT INTO abuse_reports(id,host,contact,message,status,created) VALUES(?,?,?,?,'open',?)",crypto.randomUUID(),host,contact,message,now()).run();
+ await notifyOwner(env,"report",host);
 }
