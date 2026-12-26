@@ -161,8 +161,12 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#scanForm button").first().click();await page.locator("#message").getByText("Auditoria iniciada").waitFor();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
   await open(page,"auditar");await page.locator("#scans").getByText("Em andamento").waitFor();
   // Company questions: every answer is required, and what is missing comes first, with the message ready to send.
-  assert.equal(await page.locator("#accountsBox").isVisible(),false);await page.locator("#scanMode").selectOption("active");await page.locator("#accountsBox summary").click();await page.locator("#passwordTwo").waitFor();
+  assert.equal(await page.locator("#extrasBox").isVisible(),false);await page.locator("#scanMode").selectOption("active");await page.locator("#extrasBox summary").click();await page.locator("#passwordTwo").waitFor();
   if(process.env.SHOTS)await page.locator("#scanForm").screenshot({path:process.env.SHOTS+"/completa.png"});await page.locator("#scanMode").selectOption("passive");
+  // A full audit without the extras says so; with everything tested, or a quick one, nothing is suggested.
+  const extras=(mode,modules)=>page.evaluate(([mode,modules])=>missingExtras({mode,modules}).length,[mode,modules]);
+  const skipped=[{tool:"dados-abertos",excerpt:"mas faltou confirmar que o banco"},{tool:"portas",excerpt:"faltou confirmar que o servidor"}];
+  assert.deepEqual([await extras("active",skipped),await extras("passive",skipped),await extras("active",[{tool:"dados-abertos",excerpt:"{}"},{tool:"portas",excerpt:"{}"},{tool:"contas",excerpt:"{}"}])],[3,0,0]);
   await open(page,"empresa");const picks=page.locator("#checkupForm select");await picks.first().waitFor();const total=await picks.count();assert.equal(total,10);
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/empresa-vazia.png",fullPage:true});
   for(let i=0;i<total;i++)await picks.nth(i).selectOption(i===2?"naosei":i===6?"nao":"sim");
