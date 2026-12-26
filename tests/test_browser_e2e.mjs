@@ -143,7 +143,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
   await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
   await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});assert.equal(await page.locator("#authDeclare").isVisible(),false);await page.getByRole("button",{name:"Eu mesmo"}).click();await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
-  await page.getByRole("button",{name:"Continuar",exact:true}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
+  await page.getByRole("button",{name:"Continuar",exact:true}).click();await page.locator("#challengeText").getByText(/_blindora.padaria-aurora.com.br/).waitFor();
   // The same code is there after closing and coming back.
   const code=await page.locator("#challengeText dd").nth(2).textContent();assert.equal(await page.locator("#authDeclare").isVisible(),false);
   await page.reload();await open(page,"inicio");await page.locator("#agora").getByText("Já criou o registro no domínio?").waitFor();if(process.env.SHOTS)await page.waitForTimeout(1500);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-inicio.png"});
@@ -154,7 +154,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/eu-mesmo.png"});
   await page.locator("#authProvider").selectOption("registrobr");await page.locator(".passos").getByText("Entre em registro.br").waitFor();
   await page.getByRole("button",{name:"Outra pessoa"}).click();const ask=new URL(await page.locator("#challengeText").getByRole("link",{name:"Enviar pelo WhatsApp"}).getAttribute("href")).searchParams.get("text");
-  assert.ok(ask.includes(code.replace("Copiar valor",""))&&ask.includes("Nome: _fluxopen-verification\n"),ask);if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/outra-pessoa.png"});
+  assert.ok(ask.includes(code.replace("Copiar valor",""))&&ask.includes("Nome: _blindora\n"),ask);if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/outra-pessoa.png"});
   await open(page,"inicio");await page.locator("#agora").getByText("Já avisaram que está pronto?").waitFor();await open(page,"sites");
   await page.getByRole("button",{name:"Já me avisaram, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
   await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();

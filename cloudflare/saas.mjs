@@ -90,9 +90,9 @@ async function authorization(env,user,pid,b){
  if(!asset||asset.kind!=="web")fail(404,"Ativo web não encontrado");
  const host=new URL(asset.locator).hostname;
  if(!/^[a-z0-9.-]+$/.test(host)||!host.includes(".")||/^[0-9.]+$/.test(host)||/\.(local|internal|localhost|test|invalid|example)$/.test(host))fail(422,"Domínio público obrigatório");
- const name="_fluxopen-verification."+host;
+ const name="_blindora."+host;
  if(b.action==="challenge"){
-  const declared=readDeclaration(b),reference=declared.reference,value="fluxopen="+random(),expires=now()+7*86400;
+  const declared=readDeclaration(b),reference=declared.reference,value="blindora="+random(),expires=now()+7*86400;
   await saveDeclaration(env,user,pid,b.assetId,declared).run();
   await db(env,"INSERT INTO saas_authorizations(workspace_id,project_id,asset_id,challenge,reference,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET challenge=excluded.challenge,reference=excluded.reference,verified_at=0,expires=excluded.expires",user.workspace_id,pid,b.assetId,value,reference,expires).run();
   return json({name,value,expires});
@@ -121,7 +121,7 @@ async function dnsAnswers(env,name,type,code){
  const payload=await res.json();return (Array.isArray(payload.Answer)?payload.Answer:[]).filter(a=>a.type===code).map(a=>String(a.data));
 }
 async function dnsProof(env,host,challenge){
- const name="_fluxopen-verification."+host;
+ const name="_blindora."+host;
  const values=typeof env.SAAS_RESOLVE_TXT==="function"?await env.SAAS_RESOLVE_TXT(name):(await dnsAnswers(env,name,"TXT",16)).map(x=>x.replace(/"\s*"/g,"").replace(/^"|"$/g,""));
  return Array.isArray(values)&&values.includes(challenge);
 }

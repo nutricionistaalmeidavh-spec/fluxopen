@@ -520,7 +520,7 @@ $("haveAccount").onclick=()=>{document.body.classList.remove("novo");$("signupBo
 $("authForm").onsubmit=run(async e=>{const p=pid,result=await api("projects/"+p+"/authorization","POST",{assetId:$("authAsset").value,action:e.submitter.value,relation:$("authRelation").value,responsible:$("authResponsible").value,reference:$("authReference").value});if(p!==pid)return;
  const chosen=$("authAsset").value;await refresh();if(p!==pid)return;$("authAsset").value=chosen;showDomain();if(result.verified)msg("Site confirmado. Já pode auditar.")});
 /** Most domain panels complete the domain on their own, so the short name is what the person types. */
-function shortName(host,found){const p=host.split("."),zone=found?found.split(".").length:p.length>2&&p.at(-1).length===2&&p.at(-2).length<=4?3:2;return ["_fluxopen-verification",...p.slice(0,Math.max(0,p.length-zone))].join(".")}
+function shortName(host,found){const p=host.split("."),zone=found?found.split(".").length:p.length>2&&p.at(-1).length===2&&p.at(-2).length<=4?3:2;return ["_blindora",...p.slice(0,Math.max(0,p.length-zone))].join(".")}
 /** The code stays on the server, so it is the same when the person closes the page and comes back. */
 function showDomain(redo){
  const pending=state.assets.filter(a=>a.kind==="web"&&!a.verified_at);
@@ -531,7 +531,7 @@ function showDomain(redo){
  $("authVerify").textContent=who==="outra"?"Já me avisaram, pode conferir":"Já criei, pode conferir";
  if(done){box.append(el("p","Site confirmado. Já pode auditar."),act("#auditar","Fazer auditoria","main"));return}
  if(!code||!who)return;
- const host=hostOf(a.locator),dns=domainInfo(a),short=shortName(host,dns.zone),full="_fluxopen-verification."+host,record=el("div",undefined,"copia"),dl=el("dl");
+ const host=hostOf(a.locator),dns=domainInfo(a),short=shortName(host,dns.zone),full="_blindora."+host,record=el("div",undefined,"copia"),dl=el("dl");
  for(const [k,v] of [["Tipo","TXT"],["Nome",short],["Valor",a.challenge]]){const d=el("dd",v);if(k!=="Tipo"){const c=button("Copiar "+k.toLowerCase(),()=>copy(v,c));c.className="quiet";d.append(el("br"),c)}dl.append(el("dt",k),d)}
  record.append(dl,el("small","Se pedirem o nome completo, use "+full));
  const rest=el("p","Depois de conferido, deixe o registro lá: ele é conferido de novo a cada auditoria. O código fica guardado por 7 dias.");
