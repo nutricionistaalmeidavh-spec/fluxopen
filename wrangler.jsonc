@@ -25,6 +25,8 @@
       "ai": { "binding": "AI" },
       "triggers": { "crons": ["* * * * *"] },
       "d1_databases": [{ "binding": "DB", "database_name": "fluxopen-security", "database_id": "6ef661d0-de4b-4ac3-b365-609fc8713cd4" }],
+      // Cobrança pela central da ArtiSys: a chave do Asaas fica só nela. Homologação não cobra.
+      "services": [{ "binding": "PAYMENTS", "service": "pagamentos-artisys-central", "entrypoint": "blindora" }],
       "vars": {
         "SAAS_ENABLED": "1",
         "PUBLIC_ORIGIN": "https://fluxopen-security.nutricionistaalmeidavh.workers.dev",

@@ -1,5 +1,6 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
+import {syncSubscriptions} from "./saas-plans.mjs";
 import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
 import {finishScan} from "./saas-scans.mjs";
 import {publicKey,dispatchAudit,executorCallback,expireAudits,executorUrl} from "./executor.mjs";
@@ -293,6 +294,7 @@ export default {
     if(env.SAAS_ENABLED==="1"){
       ctx.waitUntil(deliverDigests(env));
       ctx.waitUntil(scheduledScans(env,publicOrigin(env)));
+      ctx.waitUntil(syncSubscriptions(env));
     }
   },
   async fetch(req,env) {

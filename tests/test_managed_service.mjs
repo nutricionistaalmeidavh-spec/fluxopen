@@ -169,6 +169,30 @@ test("assinatura Asaas: um pagamento libera um período, estorno retira",async t
  assert.equal((await api(env,"subscription","DELETE",{},a)).status,200);assert.ok(calls.some(c=>c[0]==="DELETE"));
  assert.equal(validDocument("11.222.333/0001-81"),"11222333000181");assert.equal(validDocument("11.222.333/0001-82"),null);
 });
+test("cobrança pela central: pagamento confirmado sem webhook, renovação, estorno e troca de plano",async t=>{
+ let n=0;const subs={},log=[];
+ const PAYMENTS={fetch:async(url,o={})=>{const p=new URL(url).pathname,b=o.body?JSON.parse(o.body):{};log.push((o.method||"GET")+" "+p);
+  if(p==="/customers")return Response.json({id:"cus_1"});
+  if(p==="/subscriptions"){const id="sub_"+(++n);subs[id]=[{id:"pay_"+n,status:"PENDING",dueDate:"2026-12-25",subscription:id,externalReference:b.externalReference,invoiceUrl:"https://www.asaas.com/i/"+n}];return Response.json({id})}
+  const id=p.split("/")[2];return Response.json(o.method==="DELETE"?{deleted:true}:{data:subs[id]})}};
+ const env=fixture({PAYMENTS}),a=await account(env,"a@e.com"),plan=async()=>(await api(env,"plan","GET",undefined,a)).j.limits;
+ const cron=async()=>{const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ assert.equal((await api(env,"config")).j.checkout,true);
+ const c=await api(env,"subscription","POST",{plan:"pro",document:"529.982.247-25"},a);assert.equal(c.j.invoiceUrl,"https://www.asaas.com/i/1");
+ await cron();assert.equal((await plan()).id,"core");
+ subs.sub_1[0].status="CONFIRMED";await cron();const first=await plan();assert.equal(first.id,"pro");
+ subs.sub_1[0].status="RECEIVED";const {syncWorkspace}=await import("../cloudflare/saas-plans.mjs");
+ await syncWorkspace(env,a.workspace);assert.equal((await plan()).until,first.until);
+ subs.sub_1.unshift({...subs.sub_1[0],id:"pay_jan",dueDate:"2027-01-25"});await syncWorkspace(env,a.workspace);
+ assert.equal((await plan()).until,first.until+32*86400);
+ // Paid seconds before switching plans: the payment still counts and the old subscription is cancelled.
+ subs.sub_1.unshift({...subs.sub_1[0],id:"pay_fev",dueDate:"2027-02-25"});
+ await api(env,"subscription","POST",{plan:"agency",document:"529.982.247-25"},a);
+ assert.equal((await plan()).until,first.until+64*86400);assert.ok(log.includes("DELETE /subscriptions/sub_1"));
+ subs.sub_2[0].status="RECEIVED";await cron();assert.equal((await plan()).id,"agency");
+ subs.sub_2[0].status="REFUNDED";await syncWorkspace(env,a.workspace);assert.equal((await plan()).id,"core");
+ assert.equal((await api(env,"subscription","DELETE",{},a)).status,200);assert.ok(log.includes("DELETE /subscriptions/sub_2"));
+});
 test("assistente só lê o projeto aberto, propõe auditoria sem executar e respeita a cota",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),{pid,asset}=await site(env,a),other=await site(env,b);
  await api(env,`projects/${other.pid}/findings`,"POST",{findings:[{tool:"trivy",ruleId:"SEGREDO-B",location:"x",severity:"high",title:"do cliente B"}]},b);

@@ -1,5 +1,7 @@
 // Plans limit only the managed service (hosted audits and assistant). Import, inventory,
-// incidents and collectors stay available in every plan. Billing through Asaas is optional.
+// incidents and collectors stay available in every plan. Billing is optional: in production it goes through the
+// ArtiSys payments Worker (service binding PAYMENTS), which keeps the Asaas key; self-hosted
+// installs may use their own ASAAS_API_KEY and ASAAS_WEBHOOK_TOKEN instead.
 import {q,now,fail,batch,equal} from "./saas-core.mjs";
 export const PLANS={
  core:{name:"Grátis",price:0,domains:1,scansPerMonth:3,active:false,schedule:null,aiPerDay:10},
@@ -20,8 +22,16 @@ export async function planUsage(env,w){
  const a=await q(env,"SELECT n FROM saas_ai_usage WHERE workspace_id=? AND day=?",w,new Date().toISOString().slice(0,10)).first();
  return {scansThisMonth:Number(s.n),domainsThisMonth:Number(s.d),aiToday:Number(a?.n||0)};
 }
-export const billingEnabled=env=>!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN;
+const gateway=env=>typeof env.PAYMENTS?.fetch==="function"?env.PAYMENTS:null;
+export const billingEnabled=env=>!!gateway(env)||!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN;
 async function asaas(env,path,opts={},fetcher=fetch){
+ const central=gateway(env);
+ if(central){
+  const r=await central.fetch("https://pagamentos.internal"+path,{method:opts.method||"GET",headers:{"Content-Type":"application/json"},body:opts.body,signal:AbortSignal.timeout(30000)});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)fail(502,"Pagamento: "+String(data?.errors?.[0]?.description||"HTTP "+r.status).slice(0,200));
+  return data;
+ }
  const base=new URL(env.ASAAS_BASE_URL||"https://api-sandbox.asaas.com/v3");
  if(base.protocol!=="https:"||!base.hostname.endsWith("asaas.com"))fail(503,"ASAAS_BASE_URL inválida");
  const r=await fetcher(base.href.replace(/\/$/,"")+path,{...opts,headers:{"Content-Type":"application/json",access_token:env.ASAAS_API_KEY,"User-Agent":"Blindora"},signal:AbortSignal.timeout(20000)});
@@ -42,7 +52,10 @@ export async function checkout(env,user,b,fetcher=fetch){
  if(!billingEnabled(env))fail(503,"Assinatura on-line ainda não configurada");
  const plan=PLANS[b.plan];if(!plan?.price)fail(422,"Plano inválido");
  const doc=validDocument(b.document);if(!doc)fail(422,"CPF ou CNPJ inválido");
- const w=user.workspace_id,sub=await q(env,"SELECT customer_id,subscription_id FROM saas_subscriptions WHERE workspace_id=?",w).first();
+ const w=user.workspace_id;
+ // A payment made seconds ago must be credited before its subscription is replaced.
+ await syncWorkspace(env,w,fetcher);
+ const sub=await q(env,"SELECT customer_id,subscription_id FROM saas_subscriptions WHERE workspace_id=?",w).first();
  const info=await q(env,"SELECT w.name,u.email FROM saas_workspaces w JOIN saas_users u ON u.workspace_id=w.id WHERE w.id=? AND u.id=?",w,user.id).first();
  let customer=sub?.customer_id;
  if(!customer){
@@ -62,9 +75,45 @@ export async function cancelSubscription(env,user,fetcher=fetch){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  const sub=await q(env,"SELECT subscription_id FROM saas_subscriptions WHERE workspace_id=?",user.workspace_id).first();
  if(!sub?.subscription_id)return {ok:true};
+ await syncWorkspace(env,user.workspace_id,fetcher);
  await asaas(env,"/subscriptions/"+encodeURIComponent(sub.subscription_id),{method:"DELETE"},fetcher);
  await q(env,"UPDATE saas_subscriptions SET subscription_id=NULL,pending_plan=NULL,updated=? WHERE workspace_id=?",now(),user.workspace_id).run();
  return {ok:true};
+}
+// Each payment id grants or revokes a single time, whether it arrives by webhook or by polling.
+async function once(env,key,event,statement){
+ if(await q(env,"SELECT id FROM saas_subscription_events WHERE id=?",key).first())return {ok:true,duplicate:true};
+ await batch(env,[q(env,"INSERT INTO saas_subscription_events(id,event,created) VALUES(?,?,?)",key,event,now()),statement]);return {ok:true};
+}
+const grantKey=p=>"grant:"+String(p.id).slice(0,100);
+async function grant(env,sub,payment,event){
+ const t=now(),ref=String(payment.externalReference||"").split(":");
+ const plan=ref[0]==="blindora"&&ref[1]===sub.workspace_id&&PLANS[ref[2]]?.price?ref[2]:sub.pending_plan||sub.plan;
+ if(!PLANS[plan]?.price)return {ok:true,ignored:true};
+ const from=Math.max(t,sub.plan===plan?Number(sub.plan_until):0);
+ // Card payments go through CONFIRMED and later RECEIVED: one payment id grants a single period.
+ return once(env,grantKey(payment),event,q(env,"UPDATE saas_subscriptions SET plan=?,plan_until=?,pending_plan=NULL,updated=? WHERE workspace_id=?",plan,from+32*86400,t,sub.workspace_id));
+}
+async function revoke(env,sub,payment,event){
+ const t=now();
+ return once(env,"revoke:"+String(payment.id).slice(0,100),event,q(env,"UPDATE saas_subscriptions SET plan_until=?,updated=? WHERE workspace_id=?",t,t,sub.workspace_id));
+}
+const PAID=["CONFIRMED","RECEIVED","RECEIVED_IN_CASH"],REVERSED=["REFUNDED","CHARGEBACK_REQUESTED"];
+export async function syncWorkspace(env,w,fetcher=fetch){
+ const read=()=>q(env,"SELECT * FROM saas_subscriptions WHERE workspace_id=?",w).first();
+ const sub=await read();if(!sub?.subscription_id)return;
+ const payments=(await asaas(env,"/subscriptions/"+encodeURIComponent(sub.subscription_id)+"/payments",{},fetcher)).data||[];
+ // Oldest first, so that a renewal always extends the period before it.
+ for(const p of payments.filter(p=>p?.id).sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||"")))){
+  if(PAID.includes(p.status))await grant(env,await read(),p,"SYNC_"+p.status);
+  else if(REVERSED.includes(p.status)&&await q(env,"SELECT id FROM saas_subscription_events WHERE id=?",grantKey(p)).first())await revoke(env,await read(),p,"SYNC_"+p.status);
+ }
+}
+/** Runs every minute: fresh orders on every run, every other subscription once an hour. */
+export async function syncSubscriptions(env,fetcher=fetch){
+ if(!gateway(env))return;
+ const t=now(),due=(await q(env,"SELECT workspace_id FROM saas_subscriptions WHERE subscription_id IS NOT NULL AND ((pending_plan IS NOT NULL AND updated>?) OR rowid%60=?) ORDER BY updated DESC LIMIT 40",t-7200,Math.floor(t/60)%60).all()).results;
+ for(const {workspace_id} of due)try{await syncWorkspace(env,workspace_id,fetcher)}catch(e){console.error("Assinatura não conferida",String(e?.message).slice(0,120))}
 }
 export async function billingWebhook(env,req,readBody){
  if(!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32||!equal(req.headers.get("asaas-access-token")||"",env.ASAAS_WEBHOOK_TOKEN))fail(401,"Token do webhook inválido");
@@ -73,20 +122,8 @@ export async function billingWebhook(env,req,readBody){
  if(!subId)return {ok:true,ignored:true};
  const sub=await q(env,"SELECT * FROM saas_subscriptions WHERE subscription_id=?",String(subId)).first();
  if(!sub)return {ok:true,ignored:true};
- const once=async(key,statement)=>{
-  if(await q(env,"SELECT id FROM saas_subscription_events WHERE id=?",key).first())return {ok:true,duplicate:true};
-  await batch(env,[q(env,"INSERT INTO saas_subscription_events(id,event,created) VALUES(?,?,?)",key,event,t),statement]);return {ok:true};
- };
- if(["PAYMENT_CONFIRMED","PAYMENT_RECEIVED"].includes(event)&&payment.id){
-  const ref=String(payment.externalReference||"").split(":");
-  const plan=ref[0]==="blindora"&&ref[1]===sub.workspace_id&&PLANS[ref[2]]?.price?ref[2]:sub.pending_plan||sub.plan;
-  if(!PLANS[plan]?.price)return {ok:true,ignored:true};
-  const from=Math.max(t,sub.plan===plan?Number(sub.plan_until):0);
-  // Card payments send CONFIRMED and later RECEIVED: one payment id grants a single period.
-  return once("grant:"+String(payment.id).slice(0,100),q(env,"UPDATE saas_subscriptions SET plan=?,plan_until=?,pending_plan=NULL,updated=? WHERE workspace_id=?",plan,from+32*86400,t,sub.workspace_id));
- }
- if(["PAYMENT_REFUNDED","PAYMENT_CHARGEBACK_REQUESTED"].includes(event)&&payment.id)
-  return once("revoke:"+String(payment.id).slice(0,100),q(env,"UPDATE saas_subscriptions SET plan_until=?,updated=? WHERE workspace_id=?",t,t,sub.workspace_id));
+ if(["PAYMENT_CONFIRMED","PAYMENT_RECEIVED"].includes(event)&&payment.id)return grant(env,sub,payment,event);
+ if(["PAYMENT_REFUNDED","PAYMENT_CHARGEBACK_REQUESTED"].includes(event)&&payment.id)return revoke(env,sub,payment,event);
  if(["SUBSCRIPTION_DELETED","SUBSCRIPTION_INACTIVATED"].includes(event))
   await q(env,"UPDATE saas_subscriptions SET subscription_id=NULL,pending_plan=NULL,updated=? WHERE workspace_id=? AND subscription_id=?",t,sub.workspace_id,String(subId)).run();
  return {ok:true};

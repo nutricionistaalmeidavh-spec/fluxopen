@@ -24,6 +24,8 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 | `LEGAL_NAME`, `LEGAL_DOCUMENT`, `LEGAL_EMAIL` | Identificação nos termos e na política de privacidade |
 | `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` (secrets), `ASAAS_BASE_URL` | Assinatura. O padrão é o ambiente de testes do Asaas; em produção use `https://api.asaas.com/v3` |
 
+Em produção, a cobrança passa pela central de pagamentos da ArtiSys (service binding `PAYMENTS`), que guarda a chave do Asaas. O Blindora confere os pagamentos a cada minuto e não precisa de chave nem de webhook próprios. As variáveis acima valem para quem instala por conta própria.
+
 Webhook do Asaas: `https://SEU-PAINEL/api/saas/subscription/webhook`, com o mesmo token (mínimo de 32 caracteres).
 
 ## Planos
