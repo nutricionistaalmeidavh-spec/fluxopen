@@ -22,6 +22,7 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 | `SAAS_SIGNUP` | `1` abre o cadastro público. Desligado por padrão |
 | `SAAS_DAILY_SCAN_LIMIT` | Teto diário de auditorias dos clientes que pagam, somados (padrão 150) |
 | `SAAS_DAILY_FREE_LIMIT` | Teto diário das contas grátis, somadas (padrão 30). Separado para não travar quem paga |
+| `EMAIL` (binding `send_email`) e `EMAIL_FROM` | E-mails pela Cloudflare: confirmação, senha, algo novo na auditoria automática, resposta de testes ativos e avisos ao dono (`LEGAL_EMAIL`). Sem eles, vale o relay SMTP de `ops/mail_relay.py`, que só envia confirmação, senha e resumo |
 | `AI` (binding) e `AI_MODEL` | Assistente no Workers AI. Padrão `@cf/zai-org/glm-4.7-flash` |
 | `LEGAL_NAME`, `LEGAL_DOCUMENT`, `LEGAL_EMAIL` | Identificação nos termos e na política de privacidade |
 | `MP_ACCESS_TOKEN` (secret) | Cobrança por Pix ou cartão no Mercado Pago, um mês por pagamento, sem renovação automática. O painel confere os pagamentos a cada minuto; não precisa de webhook. Tem prioridade sobre o Asaas |
