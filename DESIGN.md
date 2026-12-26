@@ -3,28 +3,29 @@
 Vale para `/saas` (`cloudflare/saas-panel.mjs`). A página de venda, o relatório e o painel do dono usam as mesmas cores, com estilo próprio.
 
 ## Ideia
-O site é um bloco blindado feito de placas. Cada proteção que falta é uma placa laranja fora do lugar.
+O site é um bloco blindado feito de placas. As placas são as mesmas camadas com ícone da página de venda. Cada proteção que falta é uma placa azul clara fora do lugar, com um ponto na cor da prioridade.
 
 | Placa | Quando aparece |
 | --- | --- |
-| Laranja, fora do lugar | Problema com estado Aberto ou Em revisão |
-| Clara, fora do lugar | Risco aceito |
-| Amarela, encaixada | Marcada como corrigida, falta a próxima auditoria confirmar |
-| Clara, encaixada | A ferramenta rodou e não deu alerta, ou a correção foi confirmada |
-| Transparente | Ainda não foi conferida |
+| Azul clara, fora do lugar | Problema com estado Aberto ou Em revisão |
+| Grafite, fora do lugar | Risco aceito |
+| Azul acinzentada, encaixada | Marcada como corrigida, falta a próxima auditoria confirmar |
+| Grafite, encaixada | A ferramenta rodou e não deu alerta, ou a correção foi confirmada |
+| Só o contorno | Ainda não foi conferida |
 
 O número, a lista do Início e as placas saem da mesma função, `problems()`. Achados iguais em vários lugares contam uma vez. A prioridade é a do relatório (`KNOWLEDGE`, em `friendly.mjs`); achado alto ou crítico sobe para "Corrija primeiro". Nunca dizer que o site está seguro.
 
 ## Arquivos
 - `panel-style.mjs`: cores, letras e componentes.
 - `panel-guide.mjs`: título, quem resolve e mensagem pronta de cada proteção.
-- `panel-font.mjs`: Archivo (licença OFL), servida pelo próprio Worker.
+- `landing-font.mjs`: Bricolage, a mesma letra da página de venda.
 
 ## Regras
-- **Letra:** Archivo. Número estreito e pesado, título largo, texto normal. Nada menor que 14 px.
-- **Cor:** grafite para fundo e ação, cinza azulado nas superfícies e links, como na página de venda; laranja só para o que precisa da pessoa; situação sempre com texto junto.
-- **Volume:** só em botão, placa e cartão de destaque. Lista é linha simples, sem cartão.
-- **Movimento:** só quando mostra algo (placa encaixa, auditoria varre). Respeita a opção de reduzir movimento.
+- **Letra:** Bricolage, igual à página de venda. Título grande e justo, texto normal. Nada menor que 14 px.
+- **Cor:** a mesma da página de venda. Grafite no bloco e no menu, branco na folha, cinza azulado (`--mist`, `--row`) nos quadros. Azul claro (`--sun`) destaca sobre o grafite; azul acinzentado (`--brand`) é a ação sobre o branco. Vermelho e âmbar só em alerta, sempre com texto junto.
+- **Volume:** vem das placas e de sombra longa em folha, mensagem e destaque. Botão é liso, sem relevo nem degradê.
+- **Movimento:** palavra sobe no título, linha entra em sequência, placa encaixa, auditoria varre. Respeita a opção de reduzir movimento.
+- **Problema:** abre com "A ferramenta diz" e "A Blindora diz", como na página de venda.
 - **Aviso:** diz o que aconteceu, o que muda para a pessoa e qual botão resolve. Mensagem técnica do servidor é traduzida em `SAY`.
 - **Pergunta antes de apagar ou liberar:** `askUser()`, nunca `confirm()` ou `prompt()`.
 - **Nada some:** função técnica fica em Mais, Área técnica.

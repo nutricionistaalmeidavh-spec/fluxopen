@@ -16,6 +16,16 @@ const GUIDE={
 };
 /** The six protections drawn as plates, top to bottom. */
 export const PLATES=["zap_10063","tls_legacy","zap_90003","zap_10038","zap_10035","zap_10202"];
+/** Line icons in a 200 x 200 box, drawn like the layers of the sales page. */
+export const ICONS={
+ zap_10063:"M46 68h26l12-18h32l12 18h26v76H46zM100 84a21 21 0 1 0 .1 0",
+ tls_legacy:"M78 84V64a22 22 0 0 1 44 0v20M66 84h68v50H66zM100 102v14",
+ zap_90003:"M62 44h50l26 26v86H62zM112 44v26h26M82 112l14 14 24-28",
+ zap_10038:"M76 66l-34 34 34 34M124 66l34 34-34 34M111 56l-22 88",
+ zap_10035:"M100 40l48 18v40c0 34-24 54-48 64-24-10-48-30-48-64V58zM80 100l14 14 28-28",
+ zap_10202:"M44 54h112v28H44zM44 100h112v28H44zM44 148h50",
+ other:"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60"
+};
 export const guideData=()=>Object.fromEntries(Object.entries(GUIDE).map(([key,g])=>{
  const k=KNOWLEDGE[key];
  return [key,{...g,report:k.title,priority:k.priority,what:k.description,risk:k.impact,fix:k.recommendation}];

@@ -323,7 +323,7 @@ test("painel: fonte própria liberada, guia igual ao relatório e nenhum id repe
  const {SAAS_HTML}=await import("../cloudflare/saas-panel.mjs"),{guideData,PLATES}=await import("../cloudflare/panel-guide.mjs"),{KNOWLEDGE}=await import("../cloudflare/friendly.mjs");
  const {default:worker}=await import("../cloudflare/worker.mjs"),env=fixture();
  const page=await worker.fetch(new Request(O+"/saas"),env);assert.match(page.headers.get("content-security-policy"),/font-src 'self'/);
- const font=await worker.fetch(new Request(O+"/blindora/archivo.woff2"),env);assert.equal(font.status,200);assert.equal(font.headers.get("content-type"),"font/woff2");
+ const font=await worker.fetch(new Request(O+"/blindora/fonte.woff2"),env);assert.equal(font.status,200);assert.equal(font.headers.get("content-type"),"font/woff2");
  const guide=guideData();assert.deepEqual(Object.keys(guide).sort(),Object.keys(KNOWLEDGE).sort());for(const k of PLATES)assert.ok(guide[k].message.includes("{site}"));for(const k in guide)assert.equal(guide[k].priority,KNOWLEDGE[k].priority);
  const ids=[...SAAS_HTML.split("<script>")[0].matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  assert.equal(SAAS_HTML.split('<a href="/">Painel administrativo</a>').length,2);
