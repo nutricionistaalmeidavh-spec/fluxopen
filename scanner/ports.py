@@ -89,10 +89,14 @@ def check(target, own_server, fetch=http, find=lookup, dial=connect):
     if not own_server:
         notes["portas"] = "Não testadas: faltou confirmar que o servidor é só do responsável."
         return "warning" if failed else "ok", found, json.dumps(notes, ensure_ascii=False)
-    addresses, names = find(parts.hostname)
+    try:
+        addresses, names = find(parts.hostname)
+    except OSError:
+        addresses, names = [], []
     addresses = [a for a in addresses if ipaddress.ip_address(a).is_global][:1]
-    if not addresses:
-        raise OSError("no public address")
+    if not addresses:  # The panels already found are kept.
+        notes["portas"] = "Não testadas: não encontrei um endereço público do servidor."
+        return "warning", found, json.dumps(notes, ensure_ascii=False)
     if shared(addresses, names):
         notes["portas"] = "Não testadas: o site está atrás de uma rede de distribuição ou de uma hospedagem compartilhada."
         return "warning" if failed else "ok", found, json.dumps(notes, ensure_ascii=False)

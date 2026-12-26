@@ -91,8 +91,8 @@ class Ports(unittest.TestCase):
             self.assertIn("Não testadas", notes)
 
     def test_private_address_is_refused(self):
-        with self.assertRaises(OSError):
-            self.run_it(addresses=("10.0.0.5",))
+        status, found, _ = self.run_it(addresses=("10.0.0.5",), panel=True)
+        self.assertEqual((status, [x["rule_id"] for x in found]), ("warning", ["painel-phpmyadmin"]))
         self.assertEqual(self.dialed, [])
 
     def test_firewall_that_answers_everything_is_not_a_finding(self):
