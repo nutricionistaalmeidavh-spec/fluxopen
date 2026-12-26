@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
 import {PANEL_HTML} from "../cloudflare/panel.mjs";
-import {renderFriendlyHtml} from "../cloudflare/friendly.mjs";
+import {renderFriendlyHtml,buildFriendlyReport} from "../cloudflare/friendly.mjs";
 
 const open=(page,view)=>page.evaluate(v=>{location.hash="#"+v},view);
 const audit={
@@ -172,4 +172,24 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
   assert.ok(size.scroll<=size.viewport+2,JSON.stringify(size));
  }finally{globalThis.fetch=original;await browser.close();env.DB.close()}
+});
+
+test("painel do dono: mesma base visual, escolha preservada e decisões dos clientes em destaque",async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on("pageerror",e=>errors.push(e.message));
+    const reply={"/api/session":{authenticated:true,csrf:"x",backend:"github"},"/api/targets":[{id:7,name:"Padaria",url:"https://example.org/",valid_until:"2027-01-25"}],"/api/scans":[],"/api/saas/admin/trust":{requests:[{}],reports:[{}],blocks:[]},["/api/scans/"+audit.id]:{...audit,id:audit.id,report:{modules:audit.modules},friendly:buildFriendlyReport(audit)}};
+    reply["/api/scans"]=[{id:audit.id,url:audit.url,target_name:"Padaria",tools:["zap"],started:audit.started,status:audit.status}];
+    await page.route("https://fluxopen.test/**",route=>{const path=new URL(route.request().url()).pathname;
+      if(path==="/")return route.fulfill({status:200,contentType:"text/html",body:PANEL_HTML.replace('id="clientes" class="hide"','id="clientes" class=""')});
+      return route.fulfill({status:reply[path]?200:404,contentType:"application/json",body:JSON.stringify(reply[path]||{detail:"?"})})});
+    await page.goto("https://fluxopen.test/");
+    await page.locator("#frase").getByText("decisões").waitFor();assert.equal(await page.locator("#numero").textContent(),"2");assert.equal(await page.locator("#backendbadge").textContent(),"GitHub Actions");
+    await page.locator("#espera").getByText("1 pedido de teste ativo e 1 denúncia aberta").waitFor();
+    // A refresh used to clear the chosen target and close opened evidence.
+    await page.locator("#scanTarget").selectOption("7");await page.locator("#refresh").click();await page.waitForTimeout(200);assert.equal(await page.locator("#scanTarget").inputValue(),"7");
+    await page.locator('[data-view="history"]').click();await page.locator("[data-scan]:visible").click();
+    await page.getByText("Ver evidências e detalhes técnicos").first().click();await page.locator("#syncDetail").click();await page.waitForTimeout(200);assert.equal(await page.locator("#detailContent details[open]").count(),1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+  }finally{await browser.close()}
 });
