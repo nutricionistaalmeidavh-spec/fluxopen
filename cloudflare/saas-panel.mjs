@@ -354,8 +354,8 @@ function paintProblem(all){
   card.append(el("h2",h.who+" resolve"),el("p","A mensagem está pronta. É só escolher o contato.","dica"),el("p",text,"texto"),send,b);box.append(card)}
  if(x.rank<4){
   const notes={open:x.gone?"Não apareceu na última auditoria. Se foi corrigido, marque aqui.":"Quando avisarem que está pronto, marque aqui. A próxima auditoria confirma.",reviewing:"Marcado como em andamento. Quando ficar pronto, marque aqui.",resolved_manual:x.gone?"Corrigido. A última auditoria não encontrou mais.":"Marcado como corrigido. A próxima auditoria confirma e, se o problema continuar, ele volta para a lista.",accepted_risk:"Você decidiu deixar assim. Continua no relatório."},names=[["open","Não resolvi"],["reviewing","Resolvendo"],["resolved_manual","Corrigido"],["accepted_risk","Deixar assim"]];
-  const note=el("p",notes[x.status]);note.setAttribute("role","status");
-  box.append(el("h3",{open:"Já resolveu?",reviewing:"Já resolveu?",resolved_manual:"Corrigido",accepted_risk:"Deixado assim"}[x.status]),note);
+  const reader=role==="viewer",note=el("p",reader&&isOpen(x)?names.find(n=>n[0]===x.status)[1].replace("Não resolvi","Ainda não resolvido")+". Quem pode mudar é o responsável pela conta.":notes[x.status]);note.setAttribute("role","status");
+  box.append(el("h3",reader?"Situação":{open:"Já resolveu?",reviewing:"Já resolveu?",resolved_manual:"Corrigido",accepted_risk:"Deixado assim"}[x.status]),note);
   if(role!=="viewer"){
    if(isOpen(x)){const done=button("Já foi corrigido",()=>mark(x,"resolved_manual"));done.className="feito";box.append(done)}
    const more=el("details"),seg=el("div",undefined,"escolha");for(const [v,t] of names){const b=button(t,()=>mark(x,v));b.setAttribute("aria-pressed",String(v===x.status));seg.append(b)}
