@@ -122,12 +122,13 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
    const q=route.request(),res=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);
    await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
   });
-  await page.goto(origin+"/saas");
-  await page.getByText("Criar conta grátis").click();
+  await page.goto(origin+"/saas#plano-pro");
+  await page.locator("#signupName").waitFor();
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
   await page.locator("#signupPassword").fill("uma-senha-bem-longa-1");await page.locator("#signupTerms").check();
   await page.locator("#signupForm button").click();
   await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
+  assert.match(await page.locator("#plans li.wanted").textContent(),/^Pro/);
   await page.locator("#projectName").fill("Site da padaria");await page.locator("#projectForm button").click();
   await page.getByRole("button",{name:"Abrir",exact:true}).click();
   await page.locator("#locator").fill("https://padaria-aurora.com.br/");await page.locator("#assetForm button").click();
