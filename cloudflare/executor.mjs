@@ -5,10 +5,11 @@ import {validateReport} from "./scope.mjs";
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
-export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder","email","subdominios","versoes","segredos"];
-export const HOSTED_ACTIVE=["nuclei","zap-ativo","dados-abertos","ffuf"];
+export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder","email","subdominios","versoes","segredos","wordpress"];
+export const HOSTED_ACTIVE=["nuclei","zap-ativo","dados-abertos","portas","ffuf"];
 // Same word list as FFUF: kept only for the administrator's own choice.
-const HOSTED_EXTRA=["feroxbuster"];
+// "contas" only runs with the two test accounts of the customer.
+const HOSTED_EXTRA=["feroxbuster","contas"];
 const TOKEN_TTL=5400;
 export function executorUrl(env){
  if(!env.MODAL_EXECUTOR_URL)return null;
@@ -45,14 +46,14 @@ async function keys(env){
 }
 export async function publicKey(env){return {kty:"OKP",crv:"Ed25519",x:(await keys(env)).x};}
 /** Sends one audit. The caller has already validated ownership, authorization and quota. */
-export async function dispatchAudit(env,{id,url,tools,mode,origin,kind,owned},fetcher=fetch){
+export async function dispatchAudit(env,{id,url,tools,mode,origin,kind,owned,server,accounts},fetcher=fetch){
  const target=executorUrl(env);
  if(!target)fail(503,"Executor de auditorias ainda não configurado");
  if(tools.some(t=>![...HOSTED_PASSIVE,...HOSTED_ACTIVE,...HOSTED_EXTRA].includes(t)))fail(422,"SQLmap e Nikto não rodam no executor privado. Desmarque esses módulos.");
  const token=random(),t=now();
  await q(env,"INSERT INTO executor_tokens(scan_id,token_hash,kind,expires) VALUES(?,?,?,?)",id,await digest(token),kind,t+TOKEN_TTL).run();
  try{
-  const payload=b64(enc.encode(JSON.stringify({id,url,tools,mode,origin,token,issued:t,expires:t+600,...(owned===true?{owned:true}:{})})));
+  const payload=b64(enc.encode(JSON.stringify({id,url,tools,mode,origin,token,issued:t,expires:t+600,...(owned===true?{owned:true}:{}),...(server===true?{server:true}:{}),...(accounts?{accounts}:{})})));
   const signature=b64(await crypto.subtle.sign({name:"Ed25519"},(await keys(env)).key,enc.encode(payload)));
   const res=await fetcher(target,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({payload,signature}),redirect:"manual",signal:AbortSignal.timeout(45000)});
   if(!res.ok){

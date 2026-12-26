@@ -75,6 +75,7 @@ export async function exportData(env,user){
   audits:await all("SELECT project_id,id,url,mode,status,created,updated FROM saas_scans WHERE workspace_id=? ORDER BY created DESC LIMIT 2000"),
   findings:await all("SELECT f.*,d.package,d.installed,d.fixed,d.line FROM saas_findings f LEFT JOIN saas_finding_details d ON d.workspace_id=f.workspace_id AND d.project_id=f.project_id AND d.finding_id=f.id WHERE f.workspace_id=? LIMIT 5000"),
   incidents:await all("SELECT project_id,id,source,kind,summary,severity,first_seen,last_seen,occurrences,status FROM saas_incidents WHERE workspace_id=? ORDER BY last_seen DESC LIMIT 5000"),
+  checkups:await all("SELECT kind,data,updated FROM saas_checkups WHERE workspace_id=?"),
   billing:await all("SELECT amount_cents,due,description,status,created FROM saas_billing WHERE workspace_id=?"),
   note:"Achados e incidentes são limitados a 5.000 registros e auditorias a 2.000 neste arquivo."
  };
@@ -91,7 +92,7 @@ export async function removeOrganization(env,user,b,cancel){
   ...projectTables.map(t=>q(env,"DELETE FROM "+t+" WHERE workspace_id=?",w)),
   q(env,"DELETE FROM saas_projects WHERE workspace_id=?",w),
   ...userRows.map(t=>q(env,"DELETE FROM "+t+" WHERE user_id IN (SELECT id FROM saas_users WHERE workspace_id=?)",w)),
-  ...["saas_users","saas_commercial_plans","saas_subscriptions","saas_billing","saas_ai_usage"].map(t=>q(env,"DELETE FROM "+t+" WHERE workspace_id=?",w)),
+  ...["saas_checkups","saas_checkup_oauth","saas_users","saas_commercial_plans","saas_subscriptions","saas_billing","saas_ai_usage"].map(t=>q(env,"DELETE FROM "+t+" WHERE workspace_id=?",w)),
   q(env,"DELETE FROM saas_workspaces WHERE id=?",w)
  ]);
  return {ok:true};

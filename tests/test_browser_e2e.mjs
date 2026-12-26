@@ -160,6 +160,21 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
   await page.locator("#scanForm button").first().click();await page.locator("#message").getByText("Auditoria iniciada").waitFor();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
   await open(page,"auditar");await page.locator("#scans").getByText("Em andamento").waitFor();
+  // Company questions: every answer is required, and what is missing comes first, with the message ready to send.
+  assert.equal(await page.locator("#extrasBox").isVisible(),false);await page.locator("#scanMode").selectOption("active");await page.locator("#extrasBox summary").click();await page.locator("#passwordTwo").waitFor();
+  if(process.env.SHOTS)await page.locator("#scanForm").screenshot({path:process.env.SHOTS+"/completa.png"});await page.locator("#scanMode").selectOption("passive");
+  // A full audit without the extras says so; with everything tested, or a quick one, nothing is suggested.
+  const extras=(mode,modules)=>page.evaluate(([mode,modules])=>missingExtras({mode,modules}).length,[mode,modules]);
+  const skipped=[{tool:"dados-abertos",excerpt:"mas faltou confirmar que o banco"},{tool:"portas",excerpt:"faltou confirmar que o servidor"}];
+  assert.deepEqual([await extras("active",skipped),await extras("passive",skipped),await extras("active",[{tool:"dados-abertos",excerpt:"{}"},{tool:"portas",excerpt:"{}"},{tool:"contas",excerpt:"{}"}])],[3,0,0]);
+  await open(page,"empresa");const picks=page.locator("#checkupForm select");await picks.first().waitFor();const total=await picks.count();assert.equal(total,10);
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/empresa-vazia.png",fullPage:true});
+  for(let i=0;i<total;i++)await picks.nth(i).selectOption(i===2?"naosei":i===6?"nao":"sim");
+  await page.getByRole("button",{name:"Ver o que falta"}).click();await page.locator("#checkupResult").getByText("9 de 10 em ordem").waitFor();
+  assert.equal(await page.locator("#checkupResult .recado").count(),1);assert.equal(await page.locator("#microsoftBox").isVisible(),false);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/empresa.png",fullPage:true});
+  await open(page,"auditar");
   const o=orders[0],done=await worker.fetch(new Request(origin+"/api/executor/callback",{method:"POST",headers:{authorization:"Bearer "+o.token},body:JSON.stringify({id:o.id,url:o.url,mode:o.mode,status:"completed",modules:o.tools.map(tool=>({tool,status:"ok",excerpt:""})),findings:[{tool:"zap",rule_id:"10038",severity:"medium",title:"Content Security Policy Header Not Set",url:o.url}]})}),env);
   assert.equal(done.status,200);
   await page.locator("#refreshScans").click();await page.locator("#scans").getByText("Concluída").waitFor();

@@ -3,7 +3,7 @@
  * the technical records stay collapsed. Same words, order and plates as the customer panel. Rules in DESIGN.md.
  * One file, no scripts, no remote fonts or stylesheets. The original signed report is not modified.
  */
-import {explain,PLATES,ICONS,guideData} from "./panel-guide.mjs";
+import {explain,PLATES,ICONS,iconOf,guideData} from "./panel-guide.mjs";
 import {TOP,SIDE} from "./panel-style.mjs";
 import {FONT_BASE64} from "./landing-font.mjs";
 function redactEvidence(value){
@@ -67,7 +67,7 @@ function block(open,modules){
   return '<svg class="bloco" viewBox="0 -8 280 392" aria-hidden="true">'+[5,4,3,2,1,0].map(i=>{
     const key=slots[i],x=open.find(p=>p.item.id===key),out=x?50:0;
     const cls=x?"fora "+WEIGHT[x.rank]:checked(guide[key]?.tool)?"":"vazia";
-    return '<g class="placa '+cls+'" transform="translate('+out*dir[i]+' '+(i*40+out*.516).toFixed(1)+')"><path class="l" d="'+SIDE+'"/><path class="t" d="'+TOP+'"/><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="'+(ICONS[key]||ICONS.other)+'"/>'+(x?'<ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/>':"")+'</g>';
+    return '<g class="placa '+cls+'" transform="translate('+out*dir[i]+' '+(i*40+out*.516).toFixed(1)+')"><path class="l" d="'+SIDE+'"/><path class="t" d="'+TOP+'"/><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="'+iconOf(key,ICONS)+'"/>'+(x?'<ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/>':"")+'</g>';
   }).join("")+'</svg>';
 }
 function messageFor(x,host){

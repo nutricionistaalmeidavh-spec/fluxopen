@@ -15,6 +15,21 @@ const truncate=(v,n)=>String(v??"").slice(0,n);
 function allowedURL(value,originHost){
   try{const u=new URL(value);return (u.protocol==="https:"||u.protocol==="http:")&&u.hostname===originHost?u.href:null;}catch{return null}
 }
+/** Checks with one entry per plugin, port or route: the title comes from the scanner, the text from the kind of problem. */
+const EXTRA=[
+ [/^wordpress_(?:wordpress|plugin-antigo)/,"Uma parte do WordPress está em uma versão antiga.","Falhas já corrigidas nas versões novas continuam abertas, e robôs procuram sites assim.","Fazer uma cópia do site, atualizar e conferir se tudo continua funcionando."],
+ [/^wordpress_plugin/,"O site usa um plugin que saiu da loja do WordPress ou não é atualizado há muito tempo.","Se aparecer uma falha, pode não haver correção.","Trocar por um plugin mantido e apagar o antigo. Só desativar não basta."],
+ [/^wordpress_usuarios/,"O WordPress informa os nomes de usuário a qualquer visitante.","Facilita a tentativa de adivinhar senhas.","Limitar a rota de usuários da API e exigir duas etapas de quem administra."],
+ [/^wordpress_registro/,"O registro de erros do WordPress pode ser aberto por qualquer pessoa.","O arquivo mostra detalhes do servidor e às vezes dados de clientes.","Apagar o arquivo, desligar WP_DEBUG_LOG e bloquear o acesso a ele."],
+ [/^portas_painel/,"Um painel de administração responde a qualquer pessoa na internet.","Quem descobrir a senha, ou uma falha do painel, controla os dados.","Remover o painel ou liberar só por VPN ou por endereços conhecidos."],
+ [/^portas_porta/,"Um serviço interno aceita conexões de qualquer lugar da internet. O teste não tentou entrar.","Robôs testam senhas e falhas nessas portas o dia todo. É uma entrada comum de ransomware.","Fechar a porta no firewall e liberar só para quem precisa, de preferência por VPN."],
+ [/^contas_/,"Uma conta de teste conseguiu ver registros que são da outra.","Um cliente pode ver dados de outro trocando um número ou abrindo a mesma lista.","Conferir no servidor, em cada consulta, se o registro pertence a quem está pedindo. Esconder na tela não basta."]
+];
+function extraFor(id,raw){
+  const hit=EXTRA.find(x=>x[0].test(id));if(!hit)return null;
+  const level=canonicalSeverity(raw?.severity);
+  return {title:truncate(raw?.title,140),priority:["critical","high"].includes(level)?"alta":id.startsWith("contas_")?"revisar":level==="low"?"baixa":"media",description:hit[1],impact:hit[2],recommendation:hit[3]};
+}
 function kbFor(id,raw){
   const known=KNOWLEDGE[id];
   // One entry per product: the title keeps the product and version seen by the scanner.
@@ -26,6 +41,8 @@ function kbFor(id,raw){
     description:"O código que o site entrega a qualquer visitante contém uma chave que deveria ficar só no servidor.",
     impact:"Quem copiar essa chave pode usar o serviço em nome da empresa, com acesso a dados ou custo na sua conta.",
     recommendation:"Trocar a chave no serviço hoje, conferir o histórico de uso e passar a chamada para o servidor. Apagar a chave do código sem trocar não resolve, porque ela já foi pública."};
+  const extra=known?null:extraFor(String(id),raw);
+  if(extra)return extra;
   if(!known&&String(id).startsWith("dados-abertos_")){
     const sure=["critical","high"].includes(canonicalSeverity(raw?.severity)),supabase=String(id).includes("_supabase"),firebase=String(id).includes("_firebase"),file=String(id).includes("_arquivo");
     return {title:truncate(raw?.title,140),priority:sure?"alta":"revisar",

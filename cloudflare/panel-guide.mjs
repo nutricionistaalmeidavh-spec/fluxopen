@@ -41,6 +41,13 @@ export const SUBJECTS=[
  {tool:["nuclei"],match:"\\b(?:tls|ssl)\\b",title:"A conexão segura do site pode ser melhorada",plain:"A conferência encontrou um ponto fora do recomendado na conexão segura. Sua hospedagem consegue avaliar e ajustar.",who:HOST,ask:"Podem conferir a configuração de TLS?"},
  {tool:["nuclei"],match:"default.?log|default.?cred|default.?pass|weak.?cred",title:"Um acesso pode estar com a senha de fábrica",plain:"Senhas de fábrica são públicas. Qualquer pessoa poderia entrar e mexer no sistema.",who:TEAM,ask:"Podem trocar a senha hoje e conferir se houve algum acesso estranho?"},
  {tool:["nuclei"],match:"takeover",title:"Um endereço do seu domínio pode ser tomado",plain:"Um endereço ligado ao seu site aponta para um serviço que pode não ser mais seu. Outra pessoa poderia publicar uma página ali com o seu nome.",who:HOST,ask:"Podem conferir esse registro no DNS e apagar se não for mais usado?"},
+ {tool:["wordpress"],match:"^registro",title:"O registro de erros do site está aberto a todos",plain:"Qualquer pessoa pode ler detalhes do servidor e, às vezes, dados de clientes.",who:DEV,ask:"Podem apagar esse arquivo e desligar o WP_DEBUG_LOG?"},
+ {tool:["wordpress"],match:"^usuarios",title:"O site mostra os nomes de quem administra",plain:"Com o nome em mãos, falta só a senha para tentar entrar.",who:DEV,ask:"Podem limitar a lista de usuários da API do WordPress e ligar duas etapas para quem administra?"},
+ {tool:["wordpress"],match:"^plugin-(?:removido|parado)",title:"O site usa um plugin abandonado",plain:"Se aparecer uma falha nele, pode não haver correção.",who:DEV,ask:"Podem trocar por um plugin mantido e apagar o antigo?"},
+ {tool:["wordpress"],match:"",title:"O WordPress ou um plugin está desatualizado",plain:"Robôs procuram sites com versões antigas para invadir. Quase sempre a solução é atualizar.",who:DEV,ask:"Podem fazer uma cópia do site, atualizar e conferir se tudo funciona?"},
+ {tool:["portas"],match:"^painel",title:"Um painel de administração está aberto na internet",plain:"Qualquer pessoa chega até a tela de entrada. Basta uma senha fraca para controlar seus dados.",who:HOST,ask:"Podem remover esse painel ou liberar só para endereços conhecidos?"},
+ {tool:["portas"],match:"",title:"Um serviço interno está aberto na internet",plain:"Robôs tentam entrar por essas portas o dia todo. É uma entrada comum para sequestro de dados.",who:HOST,ask:"Podem fechar essa porta no firewall e liberar só para quem precisa?"},
+ {tool:["contas"],match:"",title:"Um cliente pode ver dados de outro",plain:"No teste, uma conta conseguiu ver registros da outra. Se a lista não for compartilhada de propósito, é urgente.",who:DEV,ask:"Podem conferir no servidor se cada registro pertence a quem está pedindo?"},
  {tool:["segredos"],match:"",title:"Há uma chave secreta à mostra no site",plain:"Qualquer visitante consegue copiar essa chave e usar o serviço em nome da empresa. Apagar do site não basta: ela precisa ser trocada.",who:DEV,ask:"Podem trocar a chave hoje, conferir se houve uso estranho e passar essa chamada para o servidor?"},
  {tool:["dados-abertos"],match:"arquivo\\.",title:"Um arquivo com senhas está aberto a todos",plain:"Quem abrir esse endereço vê senhas do sistema. É urgente.",who:DEV,ask:"Podem tirar o arquivo do ar agora e trocar todas as senhas que estavam nele?"},
  {tool:["dados-abertos"],match:"",title:"Dados do sistema aparecem para quem não entrou",plain:"O sistema respondeu sem pedir login. Pode ser algo público, como um catálogo, ou dados de clientes. Vale conferir hoje.",who:DEV,ask:"Podem confirmar se isso deveria ser público e, se não, exigir login?"},
@@ -75,9 +82,17 @@ export const ICONS={
  zap_10038:"M76 66l-34 34 34 34M124 66l34 34-34 34M111 56l-22 88",
  zap_10035:"M100 40l48 18v40c0 34-24 54-48 64-24-10-48-30-48-64V58zM80 100l14 14 28-28",
  zap_10202:"M44 54h112v28H44zM44 100h112v28H44zM44 148h50",
+ // One per module, for findings without a drawing of their own.
+ email:"M46 60h108v80H46zM46 64l54 44 54-44",
+ segredos:"M74 78a22 22 0 1 0 .1 0M96 100h62v22M136 100v16",
+ "dados-abertos":"M56 62c0-26 88-26 88 0v76c0 26-88 26-88 0zM56 62c0 26 88 26 88 0M56 100c0 26 88 26 88 0",
+ wordpress:"M50 72h36c-10-30 38-30 28 0h36v34c30-10 30 38 0 28v28H50z",
+ portas:"M62 156V44h76v112M44 156h112M120 98v8",
+ contas:"M76 50a19 19 0 1 0 .1 0M44 146c0-52 64-52 64 0zM132 60a15 15 0 1 0 .1 0M118 104c22-12 42 8 42 42h-32",
  other:"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60"
 };
 /** Text for the owner about one finding, used by the report: its own entry or its subject. */
+export const iconOf=(key,icons)=>icons[key]||icons[String(key).split("_")[0]]||icons.other;
 export const explain=(key,f)=>GUIDE[key]||subjectOf(f,SUBJECTS);
 export const guideData=()=>Object.fromEntries(Object.entries(GUIDE).map(([key,g])=>{
  const k=KNOWLEDGE[key];
