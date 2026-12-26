@@ -46,7 +46,7 @@ export async function removeMember(env,user,id){
  return {ok:true};
 }
 // Children first: foreign keys are enforced.
-const projectTables=["saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
+const projectTables=["saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_site_declarations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
 export async function removeProject(env,user,project,b){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  if(b.confirm!==project.name)fail(422,"Digite o nome do projeto para confirmar");
@@ -68,6 +68,7 @@ export async function exportData(env,user){
   projects:await all("SELECT id,name,created FROM saas_projects WHERE workspace_id=?"),
   assets:await all("SELECT project_id,id,kind,environment,locator,created FROM saas_assets WHERE workspace_id=?"),
   authorizations:await all("SELECT project_id,asset_id,reference,verified_at,expires FROM saas_authorizations WHERE workspace_id=?"),
+  declarations:await all("SELECT project_id,asset_id,relation,responsible,reference,file_name,active_status,requested,updated FROM saas_site_declarations WHERE workspace_id=?"),
   audits:await all("SELECT project_id,id,url,mode,status,created,updated FROM saas_scans WHERE workspace_id=? ORDER BY created DESC LIMIT 2000"),
   findings:await all("SELECT f.*,d.package,d.installed,d.fixed,d.line FROM saas_findings f LEFT JOIN saas_finding_details d ON d.workspace_id=f.workspace_id AND d.project_id=f.project_id AND d.finding_id=f.id WHERE f.workspace_id=? LIMIT 5000"),
   incidents:await all("SELECT project_id,id,source,kind,summary,severity,first_seen,last_seen,occurrences,status FROM saas_incidents WHERE workspace_id=? ORDER BY last_seen DESC LIMIT 5000"),

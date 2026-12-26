@@ -3,7 +3,7 @@
 // time by Pix or card; self-hosted installs may use Asaas subscriptions instead.
 import {q,now,fail,batch,equal} from "./saas-core.mjs";
 export const PLANS={
- core:{name:"Grátis",price:0,domains:1,scansPerMonth:3,active:false,schedule:null,aiPerDay:10},
+ core:{name:"Grátis",price:0,domains:1,scansPerWeek:1,active:false,schedule:null,aiPerDay:10},
  pro:{name:"Pro",price:39.90,domains:5,scansPerMonth:40,active:true,schedule:"weekly",aiPerDay:100},
  agency:{name:"Agência",price:119.90,domains:25,scansPerMonth:250,active:true,schedule:"daily",aiPerDay:400}
 };
@@ -18,8 +18,10 @@ export async function entitlement(env,w){
 export function monthStart(t=now()){const d=new Date(t*1000);return Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000);}
 export async function planUsage(env,w){
  const s=await q(env,"SELECT COUNT(*) AS n,COUNT(DISTINCT asset_id) AS d FROM saas_scans WHERE workspace_id=? AND created>=? AND status<>'rejected'",w,monthStart()).first();
+ // An audit that failed to run does not use the free weekly allowance.
+ const week=await q(env,"SELECT COUNT(*) AS n,MAX(created) AS last FROM saas_scans WHERE workspace_id=? AND created>? AND status NOT IN ('rejected','failed')",w,now()-7*86400).first();
  const a=await q(env,"SELECT n FROM saas_ai_usage WHERE workspace_id=? AND day=?",w,new Date().toISOString().slice(0,10)).first();
- return {scansThisMonth:Number(s.n),domainsThisMonth:Number(s.d),aiToday:Number(a?.n||0)};
+ return {scansThisWeek:Number(week.n),nextFree:week.last?Number(week.last)+7*86400:null,scansThisMonth:Number(s.n),domainsThisMonth:Number(s.d),aiToday:Number(a?.n||0)};
 }
 const mp=env=>!!env.MP_ACCESS_TOKEN;
 export const billingProvider=env=>mp(env)?"mercadopago":env.ASAAS_API_KEY&&env.ASAAS_WEBHOOK_TOKEN?"asaas":null;

@@ -27,6 +27,11 @@
       "d1_databases": [{ "binding": "DB", "database_name": "fluxopen-security", "database_id": "6ef661d0-de4b-4ac3-b365-609fc8713cd4" }],
       "vars": {
         "SAAS_ENABLED": "1",
+        "SAAS_SIGNUP": "1",
+        "LEGAL_NAME": "ArtiSys (45.263.785 Victor Henrique de Almeida)",
+        "LEGAL_DOCUMENT": "CNPJ 45.263.785/0001-23",
+        "LEGAL_ADDRESS": "Avenida Afonso Valera, 250, Recreio das Acácias, Ribeirão Preto/SP, CEP 14098-561",
+        "LEGAL_EMAIL": "sistema.artisys@gmail.com",
         "PUBLIC_ORIGIN": "https://fluxopen-security.nutricionistaalmeidavh.workers.dev",
         "MODAL_EXECUTOR_URL": "https://nutricionistaalmeidavh-spec-teste--blindora-executor.us-east.modal.run/"
       }

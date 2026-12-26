@@ -20,7 +20,7 @@ async function site(env,s,{verify=true,url="https://loja.example.org/"}={}){
  url=url.replace("example.org","empresa-teste.com.br");
  const pid=(await api(env,"projects","POST",{name:"Loja"},s)).j.id,asset=(await api(env,`projects/${pid}/assets`,"POST",{kind:"web",environment:"production",locator:url},s)).j;
  if(verify){
-  const c=await api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"challenge",reference:"Contrato assinado 2026"},s);
+  const c=await api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"challenge",relation:"employee",responsible:"Ana Responsável",reference:"Contrato assinado 2026"},s);
   env.SAAS_RESOLVE_TXT=async()=>[c.j.value];
   assert.equal((await api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},s)).status,200);
  }
@@ -83,11 +83,11 @@ test("cota do plano, executor fora do ar e prova de domínio vencida",async t=>{
  assert.equal((await start()).status,502);globalThis.fetch=down;
  assert.equal((await api(env,"plan","GET",undefined,a)).j.usage.scansThisMonth,0);
  const orders=executor(t,env);
- for(let i=0;i<3;i++){assert.equal((await start()).status,201);assert.equal((await deliver(env,orders[i])).status,200)}
+ assert.equal((await start()).status,201);assert.equal((await deliver(env,orders[0])).status,200);
  assert.equal((await start()).status,402);
  await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
  await env.DB.prepare("UPDATE saas_authorizations SET expires=1").bind().run();
- assert.equal((await start()).status,201);await deliver(env,orders[3]);
+ assert.equal((await start()).status,201);await deliver(env,orders[1]);
  await env.DB.prepare("UPDATE saas_authorizations SET expires=1").bind().run();env.SAAS_RESOLVE_TXT=async()=>[];
  assert.equal((await start()).status,403);
 });
@@ -219,4 +219,77 @@ test("assistente só lê o projeto aberto, propõe auditoria sem executar e resp
 test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
  const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
  for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
+});
+const nextWeek=env=>env.DB.prepare("UPDATE saas_scans SET created=created-7*86400-1").bind().run();
+test("1 auditoria grátis por semana, por conta e por site, e DNS conferido em toda auditoria",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),A=await site(env,a);
+ const start=(s,x)=>api(env,`projects/${x.pid}/scans`,"POST",{assetId:x.asset.id,mode:"passive",authorized:true},s);
+ const txt=env.SAAS_RESOLVE_TXT;env.SAAS_RESOLVE_TXT=async()=>[];
+ assert.equal((await start(a,A)).status,403);env.SAAS_RESOLVE_TXT=txt;
+ assert.equal((await start(a,A)).status,201);await env.DB.prepare("UPDATE saas_scans SET status='failed'").bind().run();
+ assert.equal((await start(a,A)).status,201);assert.equal((await deliver(env,orders[1])).status,200);
+ const no=await start(a,A);assert.equal(no.status,402);assert.match(no.j.detail,/próxima libera em \d\d\/\d\d\/\d{4}/);
+ const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://loja.example.org/outra"});assert.equal((await start(b,B)).status,402);
+ const c=await account(env,"c@e.com"),C=await site(env,c,{url:"https://outraloja.example.org/"});assert.equal((await start(c,C)).status,201);
+ await nextWeek(env);env.SAAS_RESOLVE_TXT=async()=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
+ assert.equal((await start(a,A)).status,201);
+});
+test("autorização: declaração registrada, testes ativos só com liberação e documento do prestador",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ const challenge=x=>api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"challenge",responsible:"Ana Dona",...x},a);
+ assert.equal((await challenge({relation:"curioso"})).status,422);assert.equal((await challenge({relation:"contractor"})).status,422);
+ const c=await challenge({relation:"contractor",reference:"Contrato de 10/12/2026"});env.SAAS_RESOLVE_TXT=async()=>[c.j.value];
+ await api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},a);
+ const active=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"active",authorized:true,confirmActive:true},a);
+ const ask=(file,s=a)=>api(env,`projects/${pid}/active-request`,"POST",{assetId:asset.id,authorized:true,file},s);
+ assert.equal((await active()).status,403);assert.equal((await ask()).status,422);
+ assert.equal((await ask({name:"a.pdf",type:"application/pdf",data:btoa("<html>")})).status,422);
+ assert.equal((await ask({name:"a.html",type:"text/html",data:btoa("<html>")})).status,422);
+ assert.equal((await ask({name:"a.pdf",type:"application/pdf",data:btoa("%PDF-"+"x".repeat(1100000))})).status,413);
+ assert.equal((await ask({name:"a.pdf",type:"application/pdf",data:btoa("%PDF-1.7")},b)).status,404);
+ assert.equal((await ask({name:"autorização.pdf",type:"application/pdf",data:btoa("%PDF-1.7 "+"x".repeat(300000))})).status,201);
+ assert.match((await active()).j.detail,/em análise/);
+ for(const [p,m,d] of [["admin/trust","GET"],["admin/trust/file","GET"],["admin/trust/active","POST",{}],["admin/trust/block","POST",{}],["admin/trust/report","POST",{}]])assert.equal((await api(env,p,m,d,a)).status,401,p);
+ const l=await call(env,"/api/login","POST",{password:"senha-admin-de-teste"}),adm={cookie:l.cookie,csrf:l.j.csrf};assert.equal(l.status,200,JSON.stringify(l.j));
+ const r=(await api(env,"admin/trust","GET",undefined,adm)).j.requests[0],ids={workspaceId:r.workspace_id,projectId:r.project_id,assetId:r.asset_id};
+ assert.equal(r.responsible,"Ana Dona");assert.ok(!("file_data" in r));
+ const file=await api(env,"admin/trust/file?"+new URLSearchParams(ids),"GET",undefined,adm);assert.equal(file.headers.get("content-type"),"application/pdf");assert.match(file.headers.get("content-disposition"),/^attachment/);
+ assert.equal((await api(env,"admin/trust/active","POST",{...ids,requested:1,approve:true},adm)).status,409);
+ assert.equal((await api(env,"admin/trust/active","POST",{...ids,requested:r.requested,approve:true},adm)).status,200);
+ assert.equal((await active()).status,201);assert.equal(orders.length,1);
+ const rec=(await env.DB.prepare("SELECT * FROM authorization_records").bind().all()).results;
+ assert.equal(rec.length,1);assert.equal(rec[0].email,"a@e.com");assert.equal(rec[0].mode,"active");assert.equal(rec[0].relation,"contractor");assert.ok(rec[0].terms_version&&rec[0].statement);
+ await deliver(env,orders[0]);
+ // A new declaration cancels the approval and the attached file.
+ const again=await challenge({relation:"owner"});env.SAAS_RESOLVE_TXT=async()=>[again.j.value];await api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},a);
+ assert.equal((await active()).status,403);assert.equal((await env.DB.prepare("SELECT file_data FROM saas_site_declarations WHERE asset_id=?").bind(asset.id).first()).file_data,null);
+});
+test("denúncia e bloqueio de site e de conta",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ const start=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);
+ assert.equal((await start()).status,201);await deliver(env,orders[0]);await nextWeek(env);
+ const report=(x,o=O)=>worker.fetch(new Request(O+"/denuncia",{method:"POST",headers:{origin:o,"content-type":"application/x-www-form-urlencoded","cf-connecting-ip":"1.2.3.4"},body:new URLSearchParams({site:"https://empresa-teste.com.br/x",contato:"dono@site.com",mensagem:"Testaram meu site sem permissão <script>",...x})}),env);
+ const form=await worker.fetch(new Request(O+"/denuncia"),env);assert.equal(form.status,200);assert.equal(form.headers.get("referrer-policy"),"same-origin");
+ assert.equal((await report({},"https://mal.example")).status,403);
+ const bad=await report({site:"nada","mensagem":'<script>alert(1)</script> texto longo'});assert.equal(bad.status,422);assert.ok(!(await bad.text()).includes("<script>alert"));
+ assert.equal((await report({empresa:"robô"})).status,201);assert.equal((await report({})).status,201);
+ const l=await call(env,"/api/login","POST",{password:"senha-admin-de-teste"}),adm={cookie:l.cookie,csrf:l.j.csrf},view=async()=>(await api(env,"admin/trust","GET",undefined,adm)).j;
+ const d=await view();assert.equal(d.reports.length,1);assert.equal(d.reports[0].accounts[0].email,"a@e.com");
+ const block=x=>api(env,"admin/trust/block","POST",{reason:"Denúncia confirmada",...x},adm);
+ assert.equal((await block({kind:"host",value:"empresa-teste.com.br"})).status,200);assert.match((await start()).j.detail,/bloqueado/);
+ await block({kind:"host",value:"empresa-teste.com.br",remove:true});
+ assert.equal((await block({kind:"account",value:d.reports[0].accounts[0].account_id})).status,200);
+ assert.equal((await start()).status,403);assert.equal((await api(env,"projects","GET",undefined,a)).status,403);assert.equal((await api(env,"export","GET",undefined,a)).status,200);
+ await block({kind:"account",value:a.workspace,remove:true});assert.equal((await start()).status,201);
+ assert.equal((await api(env,"admin/trust/report","POST",{id:d.reports[0].id},adm)).status,200);assert.equal((await view()).reports.length,0);
+});
+test("página de venda: preços do produto, dados da empresa e cadastro só quando aberto",async()=>{
+ const env=fixture({LEGAL_NAME:"Empresa <b>",LEGAL_DOCUMENT:"CNPJ 00",LEGAL_EMAIL:"oi@e.com"}),on=await call(env,"/blindora");
+ assert.equal(on.status,200);assert.match(on.j,/39,90/);assert.match(on.j,/119,90/);assert.ok(on.j.includes("Empresa &lt;b&gt;, CNPJ 00"));assert.ok(on.j.includes('href="/saas#criar-conta"'));assert.ok(!on.j.includes("undefined"));
+ assert.ok(!on.headers.get("content-security-policy").includes("script-src"));
+ const off=await call({...env,SAAS_SIGNUP:undefined},"/blindora");assert.ok(!off.j.includes("#criar-conta"));assert.ok(off.j.includes("wa.me"));
+ assert.equal((await call(env,"/blindora/fonte.woff2")).headers.get("content-type"),"font/woff2");
+ for(const p of ["/termos","/privacidade"])assert.ok((await call(env,p)).j.includes("CNPJ 00"));
+ assert.equal((await call({...env,SAAS_ENABLED:"0"},"/blindora")).status,404);
 });

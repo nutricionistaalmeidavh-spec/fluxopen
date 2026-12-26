@@ -7,6 +7,7 @@ import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,canc
 import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
 import {assistant} from "./saas-ai.mjs";
 import {executorUrl} from "./executor.mjs";
+import {readDeclaration,saveDeclaration,accountBlocked,requestActive,adminTrust,decideActive,authorizationFile,setBlock,closeReport} from "./saas-trust.mjs";
 import {termsPage,privacyPage} from "./legal.mjs";
 export {termsPage,privacyPage};
 // Separate, opt-in SaaS workspace API. Never grants access to legacy scanner routes.
@@ -26,9 +27,9 @@ async function passwordHash(password,salt){
 }
 function emailOf(x){if(typeof x!=="string"||x.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))fail(422,"E-mail inválido");return x.toLowerCase();}
 function bounded(x,n){if(typeof x!=="string"||!x.trim()||x.length>n||/[\x00-\x1f\x7f]/.test(x))fail(422,"Campo inválido");return x.trim();}
-async function body(req){if(Number(req.headers.get("content-length")||0)>65536)fail(413,"Corpo muito grande");
+async function body(req,max=65536){if(Number(req.headers.get("content-length")||0)>max)fail(413,"Corpo muito grande");
  const reader=req.body?.getReader();if(!reader)fail(400,"JSON obrigatório");
- let length=0,parts=[];while(true){const {value,done}=await reader.read();if(done)break;length+=value.byteLength;if(length>65536){await reader.cancel();fail(413,"Corpo muito grande");}parts.push(value);}
+ let length=0,parts=[];while(true){const {value,done}=await reader.read();if(done)break;length+=value.byteLength;if(length>max){await reader.cancel();fail(413,"Corpo muito grande");}parts.push(value);}
  let bytes=new Uint8Array(length),offset=0;for(const p of parts){bytes.set(p,offset);offset+=p.byteLength;}
  try{const v=JSON.parse(new TextDecoder().decode(bytes));if(!v||Array.isArray(v)||typeof v!=="object")throw Error();return v;}catch{fail(400,"JSON inválido");}
 }
@@ -87,8 +88,8 @@ async function authorization(env,user,pid,b){
  if(!/^[a-z0-9.-]+$/.test(host)||!host.includes(".")||/^[0-9.]+$/.test(host)||/\.(local|internal|localhost|test|invalid|example)$/.test(host))fail(422,"Domínio público obrigatório");
  const name="_fluxopen-verification."+host;
  if(b.action==="challenge"){
-  const reference=bounded(b.reference,300),value="fluxopen="+random(),expires=now()+86400;
-  if(reference.length<15)fail(422,"Informe a autorização do responsável");
+  const declared=readDeclaration(b),reference=declared.reference,value="fluxopen="+random(),expires=now()+86400;
+  await saveDeclaration(env,user,pid,b.assetId,declared).run();
   await db(env,"INSERT INTO saas_authorizations(workspace_id,project_id,asset_id,challenge,reference,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET challenge=excluded.challenge,reference=excluded.reference,verified_at=0,expires=excluded.expires",user.workspace_id,pid,b.assetId,value,reference,expires).run();
   return json({name,value,expires});
  }
@@ -116,12 +117,11 @@ async function dnsProof(env,host,challenge){
  }
  return Array.isArray(values)&&values.includes(challenge);
 }
-/** Before every managed audit: proof still valid, or the same TXT record is still published. */
+/** Before every managed audit, manual or scheduled: the same TXT record must still be published now. */
 async function ensureDomain(env,user,pid,asset){
  const proof=await db(env,"SELECT challenge,verified_at,expires FROM saas_authorizations WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).first();
  if(!proof?.verified_at)fail(403,"Verifique o domínio antes de auditar: gere o TXT, publique no DNS e clique em Verificar");
- if(proof.expires>now())return;
- if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"A verificação do domínio venceu e o registro TXT não está mais publicado");
+ if(!await dnsProof(env,new URL(asset.locator).hostname,proof.challenge))fail(403,"O registro TXT não está mais publicado no DNS. Publique de novo para auditar este site");
  await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
 }
 export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});
@@ -230,6 +230,10 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="admin/plan"&&method==="POST"){
    await adminAuth(req,env,true);origin(req);return json(await setPlan(env,await body(req)));
   }
+  if(path==="admin/trust"&&method==="GET"){await adminAuth(req,env,false);return json(await adminTrust(env))}
+  if(path==="admin/trust/file"&&method==="GET"){await adminAuth(req,env,false);return await authorizationFile(env,new URL(req.url).searchParams)}
+  const trust={"admin/trust/active":decideActive,"admin/trust/block":setBlock,"admin/trust/report":closeReport}[path];
+  if(trust&&method==="POST"){await adminAuth(req,env,true);origin(req);return json(await trust(env,await body(req)))}
   if(path==="admin/recovery"&&method==="POST"){
    await adminAuth(req,env,true);origin(req);
    const b=await body(req),email=emailOf(b.email);
@@ -251,6 +255,8 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="provision"&&method==="POST")return await provision(req,env,adminAuth);
   if(path==="login"&&method==="POST")return await login(req,env);
   const user=await auth(req,env,!["GET","HEAD"].includes(method));
+  // A suspended customer can still leave, export and delete their data.
+  if(!["session","logout","export","organization"].includes(path)&&await accountBlocked(env,user.workspace_id))fail(403,"Esta conta está suspensa. Fale com o atendimento");
   const githubFlow=path.match(/^github\/(start|finish|select)$/);
   if(githubFlow&&method==="POST"){
    if(user.role!=="owner")fail(403,"Apenas responsável");
@@ -314,6 +320,8 @@ export async function handleSaas(req,env,adminAuth){
     return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
    }
   }
+  const activeRequest=path.match(/^projects\/([a-f0-9-]{36})\/active-request$/);
+  if(activeRequest&&method==="POST"){await project(env,user,activeRequest[1]);return json(await requestActive(env,user,activeRequest[1],await body(req,1500000),ensureDomain),201)}
   const extra=path.match(/^projects\/([a-f0-9-]{36})\/(schedule|assistant)$/);
   if(extra&&method==="POST"){
    const [,pid,what]=extra;await project(env,user,pid);
@@ -363,7 +371,7 @@ export async function handleSaas(req,env,adminAuth){
    return json({connections,events});
   }
   if(section==="assets"&&!fid){
-   if(method==="GET")return json((await db(env,"SELECT a.id,a.kind,a.environment,a.locator,a.created,z.verified_at,z.expires AS proof_expires FROM saas_assets a LEFT JOIN saas_authorizations z ON z.workspace_id=a.workspace_id AND z.project_id=a.project_id AND z.asset_id=a.id WHERE a.workspace_id=? AND a.project_id=? LIMIT 500",user.workspace_id,pid).all()).results);
+   if(method==="GET")return json((await db(env,"SELECT a.id,a.kind,a.environment,a.locator,a.created,z.verified_at,z.expires AS proof_expires,d.relation,d.active_status,d.decision_note FROM saas_assets a LEFT JOIN saas_site_declarations d ON d.workspace_id=a.workspace_id AND d.project_id=a.project_id AND d.asset_id=a.id LEFT JOIN saas_authorizations z ON z.workspace_id=a.workspace_id AND z.project_id=a.project_id AND z.asset_id=a.id WHERE a.workspace_id=? AND a.project_id=? LIMIT 500",user.workspace_id,pid).all()).results);
    if(method==="POST"){const b=await body(req),kind=b.kind,environment=b.environment;let locator=bounded(b.locator,300);
     if(!["development","staging","production"].includes(environment))fail(422,"Ambiente inválido");
     if(kind==="repository"){if(!/^[\w.-]+\/[\w.-]+$/.test(locator)||locator.includes(".."))fail(422,"Informe owner/repo");locator=locator.toLowerCase();}

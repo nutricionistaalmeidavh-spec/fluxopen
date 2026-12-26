@@ -3,6 +3,7 @@ import {q,now,fail,random} from "./saas-core.mjs";
 import {normalizeTarget,validateReport} from "./scope.mjs";
 import {dispatchAudit,executorUrl,HOSTED_PASSIVE,HOSTED_ACTIVE} from "./executor.mjs";
 import {entitlement,planUsage} from "./saas-plans.mjs";
+import {requireTrust,recordAudit} from "./saas-trust.mjs";
 import {buildFriendlyReport,renderFriendlyHtml,friendlyReportFilename} from "./friendly.mjs";
 const severities=new Set(["info","low","medium","high","critical","warning"]);
 async function webAsset(env,user,pid,assetId){
@@ -17,19 +18,28 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain}){
  if(b.authorized!==true)fail(422,"Confirme que você tem autorização para auditar este site");
  if(mode==="active"&&b.confirmActive!==true)fail(422,"Confirme a autorização específica para testes ativos");
  const w=user.workspace_id,asset=await webAsset(env,user,pid,b.assetId),url=normalizeTarget(asset.locator);
- const plan=await entitlement(env,w),used=await planUsage(env,w);
- if(mode==="active"&&!plan.active)fail(402,"Testes ativos fazem parte dos planos Pro e Agência");
- if(used.scansThisMonth>=plan.scansPerMonth)fail(402,"Você já usou as "+plan.scansPerMonth+" auditorias deste mês no plano "+plan.name);
- if(used.domainsThisMonth>=plan.domains&&!await q(env,"SELECT id FROM saas_scans WHERE workspace_id=? AND asset_id=? AND created>=? LIMIT 1",w,asset.id,now()-31*86400).first())fail(402,"O plano "+plan.name+" permite auditar "+plan.domains+" site(s) por mês");
- await ensureDomain(env,user,pid,asset);
  const t=now(),running=await q(env,"SELECT COUNT(*) AS n,SUM(asset_id=?) AS same FROM saas_scans WHERE workspace_id=? AND status IN ('queued','running')",asset.id,w).first();
  if(Number(running.same))fail(409,"Já existe uma auditoria deste site em andamento");
  if(Number(running.n)>=2)fail(429,"Aguarde uma das auditorias em andamento terminar");
+ const plan=await entitlement(env,w),used=await planUsage(env,w);
+ if(mode==="active"&&!plan.active)fail(402,"Testes ativos fazem parte dos planos Pro e Agência");
+ if(plan.scansPerWeek){
+  const day=x=>new Date(x*1000).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
+  if(used.scansThisWeek>=plan.scansPerWeek)fail(402,"O plano grátis permite "+plan.scansPerWeek+" auditoria por semana. A próxima libera em "+day(used.nextFree)+". Para auditar antes, contrate o Pro ou o Agência");
+  // Opening more accounts does not multiply the allowance of one site, and failures cannot be repeated forever.
+  const host=new URL(url).hostname,site=(await q(env,"SELECT SUM(status<>'failed') AS n,COUNT(*) AS tries FROM saas_scans WHERE created>? AND status<>'rejected' AND (url LIKE ? OR url LIKE ? OR url LIKE ? OR url LIKE ?)",now()-7*86400,...["https://","http://"].flatMap(x=>[x+host+"/%",x+host+":%"])).first());
+  if(Number(site.n)>=plan.scansPerWeek||Number(site.tries)>=3)fail(402,"Este site já foi auditado nesta semana. Aguarde ou contrate o Pro ou o Agência");
+ }else if(used.scansThisMonth>=plan.scansPerMonth)fail(402,"Você já usou as "+plan.scansPerMonth+" auditorias deste mês no plano "+plan.name);
+ if(used.domainsThisMonth>=plan.domains&&!await q(env,"SELECT id FROM saas_scans WHERE workspace_id=? AND asset_id=? AND created>=? LIMIT 1",w,asset.id,now()-31*86400).first())fail(402,"O plano "+plan.name+" permite auditar "+plan.domains+" site(s) por mês");
+ const declared=await requireTrust(env,user,pid,asset,url,mode);
+ await ensureDomain(env,user,pid,asset);
  // Protects the operator's executor budget regardless of the number of accounts.
  const cap=Number(env.SAAS_DAILY_SCAN_LIMIT||60);
  if(Number((await q(env,"SELECT COUNT(*) AS n FROM saas_scans WHERE created>=?",t-86400).first()).n)>=cap)fail(429,"Limite diário de auditorias do serviço atingido. Tente amanhã.");
  const id=random(16),tools=mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE]:HOSTED_PASSIVE;
  await q(env,"INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",w,pid,id,asset.id,url,JSON.stringify(tools),mode,user.id,t,t).run();
+ // No evidence, no audit: the record is saved before the executor is called.
+ await recordAudit(env,user,declared,{scan:id,url,mode,scheduled:b.scheduled===true});
  try{await dispatchAudit(env,{id,url,tools,mode,origin,kind:"saas"})}
  catch(e){
   // Not charged against the monthly quota: the audit never ran.
@@ -96,7 +106,7 @@ export async function runSchedules(env,deps){
   try{
    const plan=await entitlement(env,s.workspace_id);
    if(s.role==="viewer"||!plan.schedule||s.frequency==="daily"&&plan.schedule!=="daily")fail(402,"O plano atual não inclui este monitoramento");
-   await startScan(env,{id:s.created_by,workspace_id:s.workspace_id,role:s.role},s.project_id,{assetId:s.asset_id,mode:"passive",authorized:true},deps);sent++;
+   await startScan(env,{id:s.created_by,workspace_id:s.workspace_id,role:s.role},s.project_id,{assetId:s.asset_id,mode:"passive",authorized:true,scheduled:true},deps);sent++;
   }catch(e){error=String(e.message||e).slice(0,200)}
   await q(env,"UPDATE saas_scan_schedules SET last_error=? WHERE workspace_id=? AND project_id=? AND asset_id=?",error,s.workspace_id,s.project_id,s.asset_id).run();
  }
