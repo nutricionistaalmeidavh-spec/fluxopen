@@ -289,6 +289,7 @@ test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo end
  const at=(base,path,o={})=>worker.fetch(new Request(base+path,{redirect:"manual",...o}),env);
  const home=await at(S,"/"),html=await home.text();assert.equal(home.status,200);assert.ok(html.includes("Criar conta grátis")&&html.includes('rel="canonical" href="'+S+'/"'));
  assert.ok(html.includes("<small>1 auditoria grátis por semana, sem cartão.</small>"));assert.ok(!html.includes("${"),"a página não pode mostrar código do template");
+ assert.ok(html.includes('href="/saas#plano-pro"')&&html.includes('href="/saas#plano-agency"'),"o plano escolhido segue até o cadastro");
  assert.ok(!(await (await at(O,"/")).text()).includes("Criar conta grátis"));
  for(const [p,m] of [["/","GET"],["/api/login","POST"],["/saas?x=1","GET"]]){const r=await at(S.replace("https:","http:"),p,{method:m});assert.equal(r.status,301);assert.equal(r.headers.get("location"),S+p)}
  assert.match(home.headers.get("strict-transport-security"),/max-age/);

@@ -31,7 +31,7 @@ const BASE_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
   "Cross-Origin-Resource-Policy": "same-origin",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 };
 const epoch = () => Math.floor(Date.now() / 1000);
 const hex = bytes => [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -314,10 +314,9 @@ export default {
       if(onSite&&path.startsWith("/api/")&&!path.startsWith("/api/saas/"))fail(404,"Rota não encontrada");
       if(path==="/saas"&&method==="GET"){
         if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
-        const fonts={"Content-Security-Policy":BASE_HEADERS["Content-Security-Policy"].replace("connect-src","font-src 'self'; connect-src")};
-        if(onSite)return content(SAAS_HTML.replace('<a href="/">Painel administrativo</a>','<a href="/">Conhecer a Blindora</a>'),200,fonts);
+        if(onSite)return content(SAAS_HTML.replace('<a href="/">Painel administrativo</a>','<a href="/">Conhecer a Blindora</a>'));
         const back=await customerCallback(env,url);
-        return back?new Response(null,{status:302,headers:{...BASE_HEADERS,Location:back}}):content(SAAS_HTML,200,fonts);
+        return back?new Response(null,{status:302,headers:{...BASE_HEADERS,Location:back}}):content(SAAS_HTML);
       }
       if((path==="/blindora"||onSite&&path==="/")&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
       if(path==="/blindora/fonte.woff2"&&method==="GET")return landingFont(BASE_HEADERS);

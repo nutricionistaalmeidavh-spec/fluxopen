@@ -1,6 +1,6 @@
 # Interface do painel do cliente
 
-Vale para `/saas` (`cloudflare/saas-panel.mjs`). A página de venda, o relatório e o painel do dono têm estilo próprio.
+Vale para `/saas` (`cloudflare/saas-panel.mjs`). A página de venda, o relatório e o painel do dono usam as mesmas cores, com estilo próprio.
 
 ## Ideia
 O site é um bloco blindado feito de placas. Cada proteção que falta é uma placa laranja fora do lugar.
@@ -22,7 +22,7 @@ O número, a lista do Início e as placas saem da mesma função, `problems()`. 
 
 ## Regras
 - **Letra:** Archivo. Número estreito e pesado, título largo, texto normal. Nada menor que 14 px.
-- **Cor:** verde-petróleo para fundo e ação; laranja só para o que precisa da pessoa; situação sempre com texto junto.
+- **Cor:** grafite para fundo e ação, cinza azulado nas superfícies e links, como na página de venda; laranja só para o que precisa da pessoa; situação sempre com texto junto.
 - **Volume:** só em botão, placa e cartão de destaque. Lista é linha simples, sem cartão.
 - **Movimento:** só quando mostra algo (placa encaixa, auditoria varre). Respeita a opção de reduzir movimento.
 - **Aviso:** diz o que aconteceu, o que muda para a pessoa e qual botão resolve. Mensagem técnica do servidor é traduzida em `SAY`.
