@@ -335,7 +335,7 @@ export default {
       if(path==="/api/executor/callback"&&method==="POST")return json(await executorCallback(req,env,(e,report)=>finishScan(e,report,{ingest,createReport})));
       if(path.startsWith("/api/saas/"))return await handleSaas(req,env,auth);
       if(path==="/"&&method==="GET"){
-        const panel=env.SAAS_ENABLED==="1"?PANEL_HTML.replace('id="connectGitHub" hidden','id="connectGitHub"'):PANEL_HTML;
+        const panel=env.SAAS_ENABLED==="1"?PANEL_HTML.replace('id="connectGitHub" hidden','id="connectGitHub"').replace('id="clientes" class="hide"','id="clientes" class=""'):PANEL_HTML;
         return content(panel||"<h1>Blindora</h1><p>O painel precisa ser publicado.</p>");
       }
       if(path==="/health"&&method==="GET")return json({ok:true,platform:"cloudflare-workers",database:!!env.DB,login_configured:!!env.ADMIN_PASSWORD,github_configured:!!env.GH_TOKEN,signing_configured:!!env.SCAN_SIGNING_SECRET,executor_configured:!!executorUrl(env),assistant_configured:typeof env.AI?.run==="function",queue_recovery:"cron"});

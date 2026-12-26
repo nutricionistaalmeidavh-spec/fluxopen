@@ -1,6 +1,8 @@
-# Interface do painel do cliente
+# Interface dos painéis
 
-Vale para `/saas` (`cloudflare/saas-panel.mjs`). A página de venda, o relatório e o painel do dono usam as mesmas cores, com estilo próprio.
+Vale para o painel do cliente (`/saas`, em `cloudflare/saas-panel.mjs`) e para o painel do dono (`/`, em `cloudflare/panel.mjs`). Os dois usam `panel-style.mjs`; o do dono só acrescenta o que é dele. A página de venda e o relatório usam as mesmas cores, com estilo próprio.
+
+No painel do dono, o número mostra decisões pendentes (pedidos de testes ativos e denúncias) ou auditorias em andamento, e as placas são só ilustração.
 
 ## Ideia
 O site é um bloco blindado feito de placas. As placas são as mesmas camadas com ícone da página de venda. Cada proteção que falta é uma placa azul clara fora do lugar, com um ponto na cor da prioridade.

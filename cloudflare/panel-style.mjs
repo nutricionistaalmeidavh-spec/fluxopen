@@ -1,4 +1,9 @@
 // Visual language of the customer panel: the same type, colours and plates as the sales page (landing.mjs). Rules in DESIGN.md.
+import {PLATES,ICONS} from "./panel-guide.mjs";
+// One plate, drawn once and moved by CSS: top (.t), edge (.l), icon (.i) and the alert pin (.p) of a problem.
+const TOP="M30 61.75L124 13.25Q140 5 156 13.25L250 61.75Q266 70 250 78.25L156 126.75Q140 135 124 126.75L30 78.25Q14 70 30 61.75Z",SIDE="M22 70H258V77Q257 81 250 85.25L156 133.75Q140 142 124 133.75L30 85.25Q23 81 22 77Z";
+const plate=i=>`<div class="placa" data-i="${i}" style="--y:${i*40}px;--d:${(5-i)*80}ms"><svg width="280" height="170" viewBox="0 0 280 170"><path class="l" d="${SIDE}"/><path class="t" d="${TOP}"/><g pointer-events="none"><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="${ICONS[PLATES[i]]}"/><ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/></g></svg></div>`;
+export const BLOCK=`${[5,4,3,2,1,0].map(plate).join("")}<svg id="luz" width="340" height="190" viewBox="-30 -10 340 190"><path d="M-22 70L140 -14L302 70L140 154Z" fill="#a9c7e8" fill-opacity=".2" stroke="#e3f0ff" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
 export const PANEL_CSS=`@font-face{font-family:Bricolage;src:url(/blindora/fonte.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{color-scheme:light;--ink:#171b20;--soft:#505c69;--line:#d0d8e1;--paper:#fff;--mist:#e6ebf1;--row:#f0f3f7;--deep:#1c2127;--night:#12161a;--brand:#3d5a78;--sun:#a9c7e8;--focus:#4f8fd6;--red:#a61b29;--red-soft:#fdeaec;--amber:#8a4b00;--amber-soft:#fff1dc;--low:#56687b;--green:#14693f;--green-soft:#e4f5eb;--out:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.3,1.45,.5,1)}
 *,*:before,*:after{box-sizing:border-box}
@@ -72,7 +77,9 @@ section[data-tela].on{animation:sobe .6s var(--out)}
 /* A problem: what can happen, who solves it, what to do now; the technical part stays folded */
 #problema h1{margin:0;font-size:31px;line-height:1.08;letter-spacing:-.03em}.onde{margin:8px 0 0}
 .risco{margin:24px 0 0}.risco h2,.recado h2{font-size:19px;letter-spacing:-.01em}.risco p{margin:6px 0 0;color:var(--ink);font-size:18px}.risco .calma{margin-top:10px;font-size:16px;color:var(--soft)}
-.recado{margin:24px 0 0;padding:18px;border-radius:18px;background:var(--mist)}.recado .dica{margin:4px 0 0}.recado .texto{margin:12px 0 0;padding:16px 18px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 14px 26px -18px #1c2127}.recado .botao,.recado button{width:100%;margin:12px 0 0;min-height:54px}
+.recado{margin:24px 0 0;padding:18px;border-radius:18px;background:var(--mist)}.recado p{margin:12px 0 0;padding:16px 18px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 14px 26px -18px #1c2127}.recado .dica{margin:4px 0 0;padding:0;background:none;box-shadow:none;color:var(--soft)}.recado .botao,.recado button{width:100%;margin:12px 0 0;min-height:54px}
+/* Findings in the owner panel (panel.mjs) */
+.demo{margin:4px 0 0;padding:10px;border-radius:22px;background:var(--mist)}.demo .plain{padding:18px 18px 20px;border-radius:13px;background:#fff}.demo .plain p:last-child{margin-bottom:0}
 .feito{width:100%;min-height:54px}
 .raw{margin:0 0 14px;padding:16px 18px;border-radius:13px;background:var(--night)}.raw p{margin:0;color:#a3b1c0;font-size:15.5px}.raw code{display:block;margin-top:4px;color:#fff;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .escolha{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;padding:10px;border-radius:18px;background:var(--mist)}.escolha button{min-height:54px;margin:0;padding:8px;border:2px solid #bcc9d7;background:#fff;color:var(--ink)}.escolha button:hover{border-color:var(--brand)}.escolha button[aria-pressed=true]{border-color:var(--deep);background:var(--deep);color:#fff}
@@ -109,7 +116,7 @@ body[data-hero=menor] #placar{display:none}body[data-hero=menor] #hero{height:28
  body:not(.dentro) #hero{padding-bottom:40px}
  #message{left:auto;right:32px;top:24px;width:520px}
  h1{font-size:52px}h2{font-size:32px}.chamada+h2{font-size:40px}.urgente h2{font-size:27px}.risco h2,.recado h2{font-size:19px}.botao.hot,button.hot{width:auto}
- #problema h1{font-size:40px}.recado{padding:24px 30px 28px}.recado .botao,.recado button,.feito,.urgente .botao{width:auto}.recado button{margin-left:10px}
+ #problema h1{font-size:40px}.demo{padding:14px}.recado{padding:24px 30px 28px}.recado .botao,.recado button,.feito,.urgente .botao{width:auto}.recado button{margin-left:10px}
  .escolha{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}`;
