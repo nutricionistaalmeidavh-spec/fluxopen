@@ -15,9 +15,9 @@ p{margin:10px 0;color:var(--soft);overflow-wrap:anywhere}small{font-size:14px;co
 a{color:var(--link)}
 :focus-visible{outline:3px solid #ff8a45;outline-offset:3px}
 label{display:block;margin:16px 0 6px;font-weight:600}
-label:has(>input[type=checkbox]){display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--soft)}
+label:has(>input[type=checkbox]){padding-left:34px;font-weight:400;color:var(--soft)}
 input,select,textarea{width:100%;max-width:100%;min-height:50px;padding:12px 14px;border:1px solid #8596a8;border-radius:12px;background:#fff;color:var(--ink);font:inherit;box-shadow:inset 0 2px 5px rgba(18,22,26,.12)}
-textarea{resize:vertical}input[type=checkbox]{flex:none;width:22px;height:22px;min-height:0;margin:1px 0 0;box-shadow:none;accent-color:var(--link)}
+textarea{resize:vertical}input[type=checkbox]{float:left;width:22px;height:22px;min-height:0;margin:1px 0 0 -34px;box-shadow:none;accent-color:var(--link)}
 input[type=file]{padding:10px}
 form{max-width:620px}
 button,.botao{display:inline-flex;align-items:center;justify-content:center;min-height:46px;margin:12px 8px 0 0;padding:9px 16px;border:0;border-radius:12px;background:linear-gradient(#fff,#e1e8f0);color:var(--deep);font:inherit;font-weight:700;text-decoration:none;cursor:pointer;overflow-wrap:anywhere;box-shadow:0 0 0 1px #b3c0ce,0 3px 0 #94a5b7;transition:transform .12s,box-shadow .12s}

@@ -142,7 +142,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.getByRole("button",{name:"Gerar registro"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
   await page.getByRole("button",{name:"Já criei, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
   await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
-  await page.locator("#scanForm button").first().click();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
+  await page.locator("#scanForm button").first().click();await page.locator("#message").getByText("Auditoria iniciada").waitFor();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
   await open(page,"auditar");await page.locator("#scans").getByText("Em andamento").waitFor();
   const o=orders[0],done=await worker.fetch(new Request(origin+"/api/executor/callback",{method:"POST",headers:{authorization:"Bearer "+o.token},body:JSON.stringify({id:o.id,url:o.url,mode:o.mode,status:"completed",modules:o.tools.map(tool=>({tool,status:"ok",excerpt:""})),findings:[{tool:"zap",rule_id:"10038",severity:"medium",title:"Content Security Policy Header Not Set",url:o.url}]})}),env);
   assert.equal(done.status,200);

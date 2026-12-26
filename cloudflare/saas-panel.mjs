@@ -54,10 +54,10 @@ const level=x=>el("span",LEVEL[x]||x,"tag "+(LEVEL[x]?x:""));
 const when=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 const show=(x,on)=>$(x).classList.toggle("hide",!on);
 const TOOL={zap:"Páginas do site",testssl:"Conexão segura",httpx:"Resposta do servidor",katana:"Endereços das páginas",subfinder:"Endereços ligados ao site",nuclei:"Falhas conhecidas",ffuf:"Arquivos esquecidos",feroxbuster:"Pastas esquecidas","osv-scanner":"Dependências",trivy:"Dependências e configuração",gitleaks:"Senhas no código",opengrep:"Código",nikto:"Servidor",sqlmap:"Banco de dados",blindora:"Blindora Local"};
-let msgTimer=0;
+let msgTimer=0,msgAt=0;
 /** One message at a time: what happened and, when there is one, the button that solves it. */
 function msg(text,action,error){
- const box=$("message");clearTimeout(msgTimer);box.replaceChildren();box.classList.toggle("erro",!!error);if(!text)return;
+ const box=$("message");clearTimeout(msgTimer);box.replaceChildren();box.classList.toggle("erro",!!error);if(!text)return;msgAt=Date.now();
  box.append(el("span",text));
  if(action){const a=el(action.href?"a":"button",action.label);if(action.href)a.href=action.href;a.onclick=()=>{msg("");action.run?.()};box.append(a)}
  const close=el("button","Fechar");close.type="button";close.onclick=()=>msg("");box.append(close);
@@ -393,7 +393,7 @@ function screen(){
  const tab=TAB[view]||(["avisos","auditar","ajuda","inicio"].includes(view)?view:"mais");document.querySelectorAll("#dock a").forEach(a=>a.hash==="#"+tab?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
  paint();if(name==="incidentes")$("s-incidents").scrollIntoView();else if(changed||view==="problema")scrollTo(0,0);
 }
-addEventListener("hashchange",()=>{if(!$("message").classList.contains("erro"))msg("");screen()});
+addEventListener("hashchange",()=>{if(!$("message").classList.contains("erro")&&Date.now()-msgAt>600)msg("");screen()});
 $("bloco").onclick=e=>{const n=e.target.closest(".placa");if(n)location.hash="#problema/"+encodeURIComponent(slots[Number(n.dataset.i)])};
 $("projectPick").onchange=run(async()=>{const p=state.projects.find(x=>x.id===$("projectPick").value);if(p)await openProject(p,document.body.dataset.tela==="problema"?"inicio":"")});
 $("quickForm").onsubmit=run(async()=>{
@@ -404,7 +404,7 @@ $("quickForm").onsubmit=run(async()=>{
  await api("projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:url.href});$("quickSite").value="";
  await Promise.all([refresh(),loadOverview()]);location.hash="#sites";
 });
-function showWanted(){if(wantedPlan&&config.checkout&&role==="owner"){location.hash="#plano";msg("Conta pronta. Para liberar o plano escolhido, toque em Contratar.",{label:"Agora não",href:"#inicio"})}}
+function showWanted(){if(wantedPlan&&config.checkout&&role==="owner"){location.hash="#plano";$("plans").before(el("p","Conta pronta. Para liberar o plano escolhido, toque em Contratar.","chamada"));setTimeout(()=>document.querySelector("#plans .wanted")?.scrollIntoView({block:"center"}),50)}}
 async function enter(){const data=await api("session");csrf=data.csrf;role=data.role;show("login",false);show("workspace",true);show("dock",true);$("telaAdmin").append($("provision"));document.body.classList.add("dentro");if(wantedPlan||location.hash==="#criar-conta")history.replaceState(null,"",location.pathname);screen();for(const field of ["projectForm","assetForm","authForm","importForm","scanForm","scheduleForm","assistantForm","activeBox"])show(field,role!=="viewer");for(const n of document.querySelectorAll(".soLeitura"))n.classList.toggle("hide",role!=="viewer");await loadMembers();await projects();show("dataBox",role==="owner");$("askButton").disabled=!config.assistant;$("assistantHelp").textContent=config.assistant?$("assistantHelp").textContent:"O assistente ainda não está ligado neste ambiente.";
  const p=state.projects.find(x=>x.id===keep.get("projeto"))||state.projects.at(-1);if(p&&!oauthQuery.get("state"))await openProject(p);
  await Promise.all([loadOverview().then(loadPlan),loadEmail(),loadBills()]);state.ready=true;state.loaded=true;screen()}
@@ -420,7 +420,7 @@ $("recoveryForm").onsubmit=run(async()=>{await api("recovery","POST",{token:$("r
 $("adminRecovery").onsubmit=run(async()=>{if(!await askUser("Emitir código de acesso?",{text:"Confirme a identidade do usuário antes de emitir.",ok:"Emitir código"}))return;const d=await api("admin/recovery","POST",{email:$("recoveryEmail").value},adminCsrf);$("recoverySecret").textContent=d.token+" — envie somente pelo canal verificado; expira em 30 minutos."});
 $("adminPlan").onsubmit=run(async()=>{await api("admin/plan","POST",{workspaceId:$("planWorkspace").value,plan:$("planChoice").value},adminCsrf);msg("Plano registrado, sem cobrança automática.");await loadOrganizations()});
 $("loginForm").onsubmit=run(async()=>{await api("login","POST",{email:$("email").value,password:$("password").value});$("password").value="";await enter()});
-$("signupForm").onsubmit=run(async()=>{await api("signup","POST",{name:$("signupName").value,email:$("signupEmail").value,password:$("signupPassword").value,terms:$("signupTerms").checked});$("signupPassword").value="";await enter();msg("Conta criada. Agora diga qual site você quer proteger.");showWanted()});
+$("signupForm").onsubmit=run(async()=>{await api("signup","POST",{name:$("signupName").value,email:$("signupEmail").value,password:$("signupPassword").value,terms:$("signupTerms").checked});$("signupPassword").value="";await enter();showWanted()});
 $("passwordForm").onsubmit=run(async()=>{await api("password","POST",{current:$("currentPassword").value,password:$("newPassword").value});await askUser("Senha trocada",{text:"Entre de novo com a senha nova.",ok:"Entrar"});location.reload()});
 $("exportData").onclick=run(async()=>{const d=await api("export"),a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}));a.download="blindora-dados.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)});
 $("deleteOrganization").onsubmit=run(async()=>{if(!await askUser("Excluir a organização?",{text:"Todos os dados são apagados. Isso não pode ser desfeito.",ok:"Excluir tudo",danger:true}))return;await api("organization","DELETE",{confirm:$("deleteName").value,password:$("deletePassword").value});await askUser("Organização excluída",{text:"Seus dados foram apagados.",ok:"Fechar"});location.reload()});
