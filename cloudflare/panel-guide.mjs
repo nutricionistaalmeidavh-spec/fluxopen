@@ -82,9 +82,17 @@ export const ICONS={
  zap_10038:"M76 66l-34 34 34 34M124 66l34 34-34 34M111 56l-22 88",
  zap_10035:"M100 40l48 18v40c0 34-24 54-48 64-24-10-48-30-48-64V58zM80 100l14 14 28-28",
  zap_10202:"M44 54h112v28H44zM44 100h112v28H44zM44 148h50",
+ // One per module, for findings without a drawing of their own.
+ email:"M46 60h108v80H46zM46 64l54 44 54-44",
+ segredos:"M74 78a22 22 0 1 0 .1 0M96 100h62v22M136 100v16",
+ "dados-abertos":"M56 62c0-26 88-26 88 0v76c0 26-88 26-88 0zM56 62c0 26 88 26 88 0M56 100c0 26 88 26 88 0",
+ wordpress:"M50 72h36c-10-30 38-30 28 0h36v34c30-10 30 38 0 28v28H50z",
+ portas:"M62 156V44h76v112M44 156h112M120 98v8",
+ contas:"M76 50a19 19 0 1 0 .1 0M44 146c0-52 64-52 64 0zM132 60a15 15 0 1 0 .1 0M118 104c22-12 42 8 42 42h-32",
  other:"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60"
 };
 /** Text for the owner about one finding, used by the report: its own entry or its subject. */
+export const iconOf=(key,icons)=>icons[key]||icons[String(key).split("_")[0]]||icons.other;
 export const explain=(key,f)=>GUIDE[key]||subjectOf(f,SUBJECTS);
 export const guideData=()=>Object.fromEntries(Object.entries(GUIDE).map(([key,g])=>{
  const k=KNOWLEDGE[key];
