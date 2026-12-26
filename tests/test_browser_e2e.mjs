@@ -75,6 +75,7 @@ test("FluxOpen Workspace: login, project, asset and finding import through real 
   await page.locator("#email").fill("demo@example.org");
   await page.locator("#password").fill("test-workspace-password-long");
   await page.locator("#loginForm button").click();
+  await page.getByRole("button",{name:"Avançado"}).click();
   await page.locator("#projectForm").waitFor({state:"visible"});
   await page.locator("#projectName").fill("Projeto real");
   await page.locator("#projectForm button").click();
@@ -127,8 +128,10 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
   await page.locator("#signupPassword").fill("uma-senha-bem-longa-1");await page.locator("#signupTerms").check();
   await page.locator("#signupForm button").click();
+  await page.getByRole("heading",{name:"Qual site você quer auditar?"}).waitFor();await page.getByRole("button",{name:"Plano",exact:true}).click();
   await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
   assert.match(await page.locator("#plans li.wanted").textContent(),/^Pro/);
+  await page.getByRole("button",{name:"Avançado"}).click();
   await page.locator("#projectName").fill("Site da padaria");await page.locator("#projectForm button").click();
   await page.getByRole("button",{name:"Abrir",exact:true}).click();
   await page.locator("#locator").fill("https://padaria-aurora.com.br/");await page.locator("#assetForm button").click();
@@ -152,5 +155,57 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   assert.deepEqual(errors,[]);
   const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
   assert.ok(size.scroll<=size.viewport+2,JSON.stringify(size));
+ }finally{globalThis.fetch=original;await browser.close();env.DB.close()}
+});
+
+test("Blindora: entrada guiada leva do cadastro ao resultado, um passo por vez",async()=>{
+ const {sqliteBinding}=await import("../ops/local_workspace.mjs");
+ const {default:worker}=await import("../cloudflare/worker.mjs");
+ const origin="https://blindora.test",orders=[],original=globalThis.fetch;let published=false;
+ const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long",MODAL_EXECUTOR_URL:"https://x.modal.run/",AI:{run:async()=>({})},SAAS_RESOLVE_TXT:async()=>published?[(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().first()).challenge]:[]};
+ globalThis.fetch=async(u,o)=>{orders.push(JSON.parse(Buffer.from(JSON.parse(o.body).payload,"base64url")));return Response.json({accepted:true})};
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
+  page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+  await page.route(origin+"/**",async route=>{
+   const q=route.request(),res=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);
+   await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
+  });
+  const fits=async()=>{const z=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:innerWidth}));assert.ok(z.scroll<=z.viewport+2,JSON.stringify(z))};
+  const shot=async n=>{await fits();if(!process.env.SHOTS)return;await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/g-m-"+n+".png"});await page.setViewportSize({width:1280,height:820});await page.screenshot({path:process.env.SHOTS+"/g-d-"+n+".png"});await page.setViewportSize({width:390,height:844})};
+  const title=t=>page.locator("#start").getByRole("heading",{name:t}).waitFor();
+  await page.goto(origin+"/saas#criar-conta");await page.locator("#signupName").waitFor();
+  assert.equal(await page.locator("#loginForm").isVisible(),false);await shot("0-cadastro");
+  await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");await page.locator("#signupTerms").check();
+  await page.locator("#signupPassword").fill("senha12345");await page.locator("#signupForm button").click();
+  await page.locator("#message").getByText(/fácil de adivinhar/).waitFor();
+  await page.locator("#signupPassword").fill("pao-de-queijo-7");await page.locator("#signupForm button").click();
+  await title("Qual site você quer auditar?");await shot("1-site");
+  await page.locator("#startUrl").fill("padaria aurora");await page.getByRole("button",{name:"Continuar"}).click();
+  await page.locator("#message").getByText(/Confira o endereço/).waitFor();
+  await page.locator("#startUrl").fill("www.padaria-aurora.com.br");await page.getByRole("button",{name:"Continuar"}).click();
+  await title("Confirme que www.padaria-aurora.com.br é seu");await shot("2-dono");
+  await page.locator("#startRelation").selectOption("owner");await page.locator("#startResponsible").fill("Ana Lima");await page.getByRole("button",{name:"Gerar meu código"}).click();
+  await title("Adicione este registro no DNS");
+  assert.equal(await page.locator(".dns code").nth(1).textContent(),"_fluxopen-verification.www");
+  const code=await page.locator(".dns code").nth(2).textContent();await shot("3-dns");
+  await page.getByRole("button",{name:"Já criei, verificar"}).click();await page.locator("#message").getByText(/ainda não apareceu/).waitFor();
+  await page.reload();await title("Adicione este registro no DNS");
+  assert.equal(await page.locator(".dns code").nth(2).textContent(),code,"o código continua o mesmo ao voltar");
+  published=true;await page.getByRole("button",{name:"Já criei, verificar"}).click();
+  await title("Tudo pronto para auditar www.padaria-aurora.com.br");await shot("4-auditar");
+  await page.locator("#startAuthorized").check();await page.getByRole("button",{name:"Iniciar auditoria"}).first().click();
+  await title("Auditando www.padaria-aurora.com.br");await shot("5-andamento");
+  const o=orders[0],zap="WARN-NEW: Content Security Policy (CSP) Header Not Set [10038] x 1\n\thttps://www.padaria-aurora.com.br/ (200 OK)\nWARN-NEW: Strict-Transport-Security Header Not Set [10035] x 1\n\thttps://www.padaria-aurora.com.br/ (200 OK)\nWARN-NEW: Permissions Policy Header Not Set [10063] x 1\n\thttps://www.padaria-aurora.com.br/ (200 OK)\nWARN-NEW: Cross-Origin-Resource-Policy Missing [90004] x 1\n\thttps://www.padaria-aurora.com.br/ (200 OK)";
+  const done=await worker.fetch(new Request(origin+"/api/executor/callback",{method:"POST",headers:{authorization:"Bearer "+o.token},body:JSON.stringify({id:o.id,url:o.url,mode:o.mode,status:"completed",modules:o.tools.map(tool=>({tool,status:"ok",excerpt:tool==="zap"?zap:""})),findings:[]})}),env);
+  assert.equal(done.status,200,await done.clone().text());
+  await page.reload();await title("4 pontos para corrigir em www.padaria-aurora.com.br");
+  assert.equal(await page.locator(".top3 li").count(),3);assert.match(await page.locator(".top3 li").first().textContent(),/^Prioridade alta/);await shot("6-resultado");
+  await page.getByRole("button",{name:"Ver planos"}).click();await page.locator("#plans").waitFor();await shot("7-plano");
+  await page.getByRole("button",{name:"Conta",exact:true}).click();await page.locator("#memberForm").waitFor();
+  await page.getByRole("button",{name:"Meus sites"}).click();await page.getByRole("button",{name:"Ver todos os detalhes"}).click();
+  await page.locator("#s-findings").waitFor();assert.equal(await page.locator("#projectTitle").textContent(),"www.padaria-aurora.com.br");await fits();
+  assert.deepEqual(errors,[]);
  }finally{globalThis.fetch=original;await browser.close();env.DB.close()}
 });

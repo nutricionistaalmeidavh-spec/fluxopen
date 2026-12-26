@@ -48,6 +48,16 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain}){
  await q(env,"UPDATE saas_scans SET status='running',updated=? WHERE id=? AND status='queued'",now(),id).run();
  return {id,status:"running"};
 }
+/** Every website of the workspace with its next step: pending DNS code, latest audit and monitoring. */
+export async function listSites(env,user){
+ return (await q(env,`SELECT a.id,a.project_id,a.locator,z.verified_at,CASE WHEN z.verified_at=0 AND z.expires>? THEN z.challenge END AS challenge,
+  s.id AS scan_id,s.status AS scan_status,s.error AS scan_error,s.created AS scan_created,s.report_id,c.frequency
+  FROM saas_assets a
+  LEFT JOIN saas_authorizations z ON z.workspace_id=a.workspace_id AND z.project_id=a.project_id AND z.asset_id=a.id
+  LEFT JOIN saas_scan_schedules c ON c.workspace_id=a.workspace_id AND c.project_id=a.project_id AND c.asset_id=a.id
+  LEFT JOIN saas_scans s ON s.workspace_id=a.workspace_id AND s.id=(SELECT x.id FROM saas_scans x WHERE x.workspace_id=a.workspace_id AND x.project_id=a.project_id AND x.asset_id=a.id ORDER BY (x.status IN ('queued','running')) DESC,(x.report_id IS NOT NULL) DESC,x.created DESC,x.id LIMIT 1)
+  WHERE a.workspace_id=? AND a.kind='web' ORDER BY a.created DESC,a.id LIMIT 200`,now(),user.workspace_id).all()).results;
+}
 export async function listScans(env,user,pid){
  const rows=(await q(env,"SELECT id,asset_id,url,mode,status,error,created,updated,report_id FROM saas_scans WHERE workspace_id=? AND project_id=? ORDER BY created DESC,id LIMIT 50",user.workspace_id,pid).all()).results;
  const schedules=(await q(env,"SELECT asset_id,frequency,next_run,last_error FROM saas_scan_schedules WHERE workspace_id=? AND project_id=?",user.workspace_id,pid).all()).results;

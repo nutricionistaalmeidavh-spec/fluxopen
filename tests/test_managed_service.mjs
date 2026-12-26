@@ -319,3 +319,23 @@ test("página de venda: preços do produto, dados da empresa e cadastro só quan
  for(const p of ["/termos","/privacidade"])assert.ok((await call(env,p)).j.includes("CNPJ 00"));
  assert.equal((await call({...env,SAAS_ENABLED:"0"},"/blindora")).status,404);
 });
+
+test("one password rule: ten characters and nothing that is easy to guess",async()=>{
+ const {weakPassword}=await import("../cloudflare/password.mjs");
+ for(const p of ["curta","senha12345","Fl4mengo2026!","1234567890","qwertyuiop","brasilbrasil1","P@ssw0rd123","aaaaaaaaaa1"])assert.ok(weakPassword(p),p);
+ assert.ok(weakPassword("ana.paula99","ana.paula@e.com"));assert.ok(weakPassword(undefined));assert.ok(weakPassword("x".repeat(129)));
+ for(const p of ["cafe-azul-22","Trator!Verde8",PASS])assert.equal(weakPassword(p),"",p);
+ const env=fixture(),bad="senha12345";
+ assert.equal((await api(env,"signup","POST",{email:"p@e.com",name:"P",password:bad,terms:true})).status,422);
+ const up=await api(env,"signup","POST",{email:"p@e.com",name:"P",password:"cafe-azul-22",terms:true});assert.equal(up.status,201);
+ const s={cookie:up.cookie,csrf:up.j.csrf};
+ assert.equal((await api(env,"members","POST",{email:"q@e.com",password:bad,role:"member"},s)).status,422);
+ assert.equal((await api(env,"password","POST",{current:"cafe-azul-22",password:bad},s)).status,422);
+});
+test("sites list shows only the caller's workspace",async()=>{
+ const env=fixture(),mk=async e=>{const r=await api(env,"signup","POST",{email:e,name:"W",password:PASS,terms:true}),s={cookie:r.cookie,csrf:r.j.csrf},p=(await api(env,"projects","POST",{name:"P"},s)).j;await api(env,"projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:"https://"+e.replace("@","-")+"/"},s);return s};
+ const a=await mk("a@e.com"),b=await mk("b@e.com");
+ const list=async s=>(await api(env,"sites","GET",undefined,s)).j.map(x=>x.locator);
+ assert.deepEqual(await list(a),["https://a-e.com/"]);assert.deepEqual(await list(b),["https://b-e.com/"]);
+ assert.equal((await api(env,"sites","GET")).status,401);
+});

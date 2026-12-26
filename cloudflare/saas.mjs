@@ -2,11 +2,12 @@ import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryReque
 import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
-import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
+import {startScan,listScans,listSites,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
 import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
 import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
 import {assistant} from "./saas-ai.mjs";
 import {executorUrl} from "./executor.mjs";
+import {weakPassword} from "./password.mjs";
 import {isSite} from "./site.mjs";
 import {readDeclaration,saveDeclaration,accountBlocked,requestActive,adminTrust,decideActive,authorizationFile,setBlock,closeReport} from "./saas-trust.mjs";
 import {termsPage,privacyPage} from "./legal.mjs";
@@ -21,6 +22,7 @@ const digest=async s=>hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
 const json=(x,status=200,headers={})=>new Response(JSON.stringify(x),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
 class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(s,m)=>{throw new HttpError(s,m)};
+const requireStrong=(password,email)=>{const why=weakPassword(password,email);if(why)fail(422,why)};
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
 async function passwordHash(password,salt){
  const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
@@ -54,7 +56,7 @@ async function provision(req,env,adminAuth){
  // Only legacy administrator may provision a workspace; no public self-registration.
  await adminAuth(req,env,true);origin(req);
  const b=await body(req),email=emailOf(b.email),name=bounded(b.name,100),password=bounded(b.password,128);
- if(password.length<16)fail(422,"Senha mínima de 16 caracteres");
+ requireStrong(password,email);
  if(await db(env,"SELECT id FROM saas_users WHERE email=?",email).first())fail(409,"Conta existente");
  const workspace=id(),uid=id(),salt=random(),hash=await passwordHash(password,salt);
  const statements=[db(env,"INSERT INTO saas_workspaces(id,name,created) VALUES (?,?,?)",workspace,name,now()),db(env,"INSERT INTO saas_users(id,workspace_id,email,salt,password_hash,role,created) VALUES (?,?,?,?,?,'owner',?)",uid,workspace,email,salt,hash,now())];
@@ -89,7 +91,7 @@ async function authorization(env,user,pid,b){
  if(!/^[a-z0-9.-]+$/.test(host)||!host.includes(".")||/^[0-9.]+$/.test(host)||/\.(local|internal|localhost|test|invalid|example)$/.test(host))fail(422,"Domínio público obrigatório");
  const name="_fluxopen-verification."+host;
  if(b.action==="challenge"){
-  const declared=readDeclaration(b),reference=declared.reference,value="fluxopen="+random(),expires=now()+86400;
+  const declared=readDeclaration(b),reference=declared.reference,value="fluxopen="+random(),expires=now()+7*86400;
   await saveDeclaration(env,user,pid,b.assetId,declared).run();
   await db(env,"INSERT INTO saas_authorizations(workspace_id,project_id,asset_id,challenge,reference,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET challenge=excluded.challenge,reference=excluded.reference,verified_at=0,expires=excluded.expires",user.workspace_id,pid,b.assetId,value,reference,expires).run();
   return json({name,value,expires});
@@ -245,7 +247,8 @@ export async function handleSaas(req,env,adminAuth){
   }
   if(path==="recovery"&&method==="POST"){
    origin(req);const b=await body(req),password=bounded(b.password,128);
-   if(password.length<16||!(/^[a-f0-9]{64}$/).test(b.token||""))fail(422,"Código inválido ou expirado");
+   if(!(/^[a-f0-9]{64}$/).test(b.token||""))fail(422,"Código inválido ou expirado");
+   requireStrong(password);
    const tokenHash=await digest(b.token);
    if(!await db(env,"SELECT user_id FROM saas_recovery_tokens WHERE token_hash=? AND expires>?",tokenHash,now()).first())fail(422,"Código inválido ou expirado");
    const salt=random(),hash=await passwordHash(password,salt);
@@ -287,12 +290,13 @@ export async function handleSaas(req,env,adminAuth){
    await db(env,"DELETE FROM saas_sessions WHERE token_hash=? AND user_id=?",await digest(token),user.id).run();
    return json({ok:true},200,{"Set-Cookie":"fluxopen_saas=; HttpOnly; Secure; SameSite=Strict; Path=/api/saas; Max-Age=0"});
   }
+  if(path==="sites"&&method==="GET")return json(await listSites(env,user));
   if(path==="members"){
    if(method==="GET")return json((await db(env,"SELECT id,email,role,created FROM saas_users WHERE workspace_id=? ORDER BY created LIMIT 100",user.workspace_id).all()).results);
    if(method==="DELETE")return json(await removeMember(env,user,(await body(req)).id));
    if(method==="POST"){if(user.role!=="owner")fail(403,"Apenas responsável");
     const b=await body(req),email=emailOf(b.email),password=bounded(b.password,128);
-    if(password.length<16||!["member","viewer"].includes(b.role))fail(422,"Senha ou perfil inválido");
+    if(!["member","viewer"].includes(b.role))fail(422,"Perfil inválido");requireStrong(password,email);
     if(await db(env,"SELECT id FROM saas_users WHERE email=?",email).first())fail(409,"Conta indisponível");
     const uid=id(),salt=random(),hash=await passwordHash(password,salt);
     await db(env,"INSERT INTO saas_users(id,workspace_id,email,salt,password_hash,role,created) VALUES (?,?,?,?,?,?,?)",uid,user.workspace_id,email,salt,hash,b.role,now()).run();return json({id:uid},201);
