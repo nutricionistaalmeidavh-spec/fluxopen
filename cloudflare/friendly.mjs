@@ -22,6 +22,17 @@ function kbFor(id,raw){
     description:"O próprio site mostra que usa uma versão que não recebe mais correções de segurança. Alguns servidores corrigem falhas sem mudar o número da versão.",
     impact:"Falhas descobertas depois do fim do suporte podem ficar abertas.",
     recommendation:"Confirmar a versão com quem cuida do servidor, fazer backup e atualizar para uma versão com suporte."};
+  if(!known&&String(id).startsWith("segredos_"))return {title:truncate(raw?.title,140),priority:"alta",
+    description:"O código que o site entrega a qualquer visitante contém uma chave que deveria ficar só no servidor.",
+    impact:"Quem copiar essa chave pode usar o serviço em nome da empresa, com acesso a dados ou custo na sua conta.",
+    recommendation:"Trocar a chave no serviço hoje, conferir o histórico de uso e passar a chamada para o servidor. Apagar a chave do código sem trocar não resolve, porque ela já foi pública."};
+  if(!known&&String(id).startsWith("dados-abertos_")){
+    const sure=["critical","high"].includes(canonicalSeverity(raw?.severity)),supabase=String(id).includes("_supabase"),firebase=String(id).includes("_firebase"),file=String(id).includes("_arquivo");
+    return {title:truncate(raw?.title,140),priority:sure?"alta":"revisar",
+      description:file?"Um arquivo de configuração com senhas respondeu a quem não tem login.":"O sistema respondeu a uma consulta feita sem login. O teste olhou a quantidade ou o nome dos campos e não guardou nenhum dado.",
+      impact:sure?"Qualquer pessoa pode copiar esses dados. Se houver dados pessoais, isso pode ser um incidente pela LGPD.":"Pode ser normal, como um catálogo de produtos. Só é problema se houver algo ali que não deveria ser público.",
+      recommendation:supabase?"Ligar o RLS na tabela e criar políticas para que cada pessoa veja só o que é dela. Em arquivos, revisar as políticas do Storage.":firebase?"Revisar as regras de segurança do Firebase e exigir login e dono do registro antes de liberar a leitura.":file?"Tirar o arquivo do ar, bloquear arquivos que começam com ponto e trocar todas as senhas que estavam nele.":"Exigir login na rota e devolver só os registros e campos de quem está pedindo."};
+  }
   return known||{
     title:"Alerta técnico para validação ("+truncate(raw?.title||id,85)+")",
     priority:"revisar",

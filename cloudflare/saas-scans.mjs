@@ -42,11 +42,13 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain,tools:chosen
  const cap=Number((plan.price?env.SAAS_DAILY_SCAN_LIMIT:env.SAAS_DAILY_FREE_LIMIT)||(plan.price?150:30));
  const paying="workspace_id IN (SELECT workspace_id FROM saas_commercial_plans WHERE plan<>'core' UNION SELECT workspace_id FROM saas_subscriptions WHERE plan<>'core' AND plan_until>?)";
  if(Number((await q(env,"SELECT COUNT(*) AS n FROM saas_scans WHERE created>=? AND status<>'rejected' AND "+(plan.price?"":"NOT ")+paying,t-86400,t).first()).n)>=cap)fail(429,"Limite diário de auditorias do serviço atingido. Tente amanhã.");
+ // Supabase and Firebase answer at another company: only tested when the customer says the project is theirs.
+ const owned=mode==="active"&&b.ownsData===true;
  const id=random(16),tools=chosen||(mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE]:HOSTED_PASSIVE);
  await q(env,"INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",w,pid,id,asset.id,url,JSON.stringify(tools),mode,user.id,t,t).run();
  // No evidence, no audit: the record is saved before the executor is called.
- await recordAudit(env,user,declared,{scan:id,url,mode,scheduled});
- try{await dispatchAudit(env,{id,url,tools,mode,origin,kind:"saas"})}
+ await recordAudit(env,user,declared,{scan:id,url,mode,scheduled,owned});
+ try{await dispatchAudit(env,{id,url,tools,mode,origin,kind:"saas",owned})}
  catch(e){
   // Not charged against the monthly quota: the audit never ran.
   await q(env,"UPDATE saas_scans SET status='rejected',error=?,updated=? WHERE id=?",String(e.message).slice(0,300),now(),id).run();throw e;
