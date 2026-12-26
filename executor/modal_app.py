@@ -47,6 +47,7 @@ scan_image = (modal.Image.from_registry("ghcr.io/zaproxy/zaproxy:stable", setup_
         "git clone -q --depth 1 https://github.com/projectdiscovery/nuclei-templates.git /opt/nuclei-templates && rm -rf /opt/nuclei-templates/.git",
         "mkdir -p /zap/wrk && chmod 777 /zap/wrk",
     )
+    .run_commands("python3 -m pip install --break-system-packages dnspython==2.8.0 tldextract==5.3.0")
     .env({"IS_CONTAINERIZED": "true"})
     .add_local_dir("scanner", "/root/scanner", ignore=["__pycache__"])
     .add_local_file("security.py", "/root/security.py")
@@ -91,7 +92,7 @@ def deliver(order, report, attempts=5):
         time.sleep(5 * 2 ** attempt)
     return False
 
-@app.function(image=scan_image, cpu=2, memory=4096, timeout=2700, max_containers=3, retries=0,
+@app.function(image=scan_image, cpu=2, memory=4096, timeout=4800, max_containers=3, retries=0,
               single_use_containers=True, restrict_modal_access=True)
 def run_audit(order):
     from scanner.runner import ROOT, audit

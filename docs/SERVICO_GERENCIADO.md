@@ -41,8 +41,22 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 
 ## Limites conhecidos
 - A verificação de DNS antes de cada scanner não impede redirecionamentos para outros endereços. O container do Modal não tem acesso a redes internas suas.
-- Nuclei usa exposições, configurações incorretas, takeovers e CVEs de 2025 e 2026, a 10 requisições por segundo, por até 15 minutos.
+- Nuclei usa exposições, configurações incorretas, takeovers, CVEs de 2025 e 2026 e as CVEs mais antigas marcadas como exploradas em ataques reais (lista KEV), a 10 requisições por segundo, por até 15 minutos. Os testes são baixados a cada auditoria; a cópia da imagem só entra se o download falhar. Testes sem assinatura do projeto Nuclei não rodam.
+- O Nuclei roda só no site cadastrado, não nos subdomínios encontrados.
 - As credenciais dos coletores vencem em 30 dias e precisam ser renovadas.
+
+## Verificações próprias
+
+| Módulo | Tipo | O que faz | Limite |
+| --- | --- | --- | --- |
+| `email` | conservador | SPF, DMARC e domínios parecidos, só por DNS | Não confere DKIM |
+| `subdominios` | conservador | Subdomínio que aponta para endereço extinto, só por DNS | Não detecta páginas abandonadas no GitHub Pages ou no S3 |
+| `versoes` | conservador | Compara as versões que o site já mostra com as datas de endoflife.date. Envia só o nome do produto | Não vê versões escondidas |
+| `zap-ativo` | ativo | SQL injection e XSS refletido em links e formulários GET, por até 8 minutos | Não envia formulários POST, não faz login e evita links de sair, excluir e cancelar |
+
+A auditoria automática é conservadora. Se o cliente marcar a opção e o site estiver liberado para testes ativos, ela também roda o Nuclei. `zap-ativo`, FFUF e Feroxbuster só rodam em auditoria manual. Se a liberação for cancelada, a conservadora continua e o painel avisa o que ficou de fora.
+
+**Ordem de publicação:** publique o executor no Modal **antes** da `main`. O executor novo aceita pedidos do painel antigo, mas o antigo recusa os módulos novos.
 
 ## Autorização, denúncias e bloqueios
 

@@ -5,8 +5,8 @@ import {validateReport} from "./scope.mjs";
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
-export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder"];
-export const HOSTED_ACTIVE=["nuclei","ffuf","feroxbuster"];
+export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder","email","subdominios","versoes"];
+export const HOSTED_ACTIVE=["nuclei","zap-ativo","ffuf","feroxbuster"];
 const TOKEN_TTL=5400;
 export function executorUrl(env){
  if(!env.MODAL_EXECUTOR_URL)return null;

@@ -3,8 +3,10 @@ import {q,now,fail,random} from "./saas-core.mjs";
 import {normalizeTarget,validateReport} from "./scope.mjs";
 import {dispatchAudit,executorUrl,HOSTED_PASSIVE,HOSTED_ACTIVE} from "./executor.mjs";
 import {entitlement,planUsage} from "./saas-plans.mjs";
-import {requireTrust,recordAudit} from "./saas-trust.mjs";
+import {requireTrust,recordAudit,activeApproved} from "./saas-trust.mjs";
 import {buildFriendlyReport,renderFriendlyHtml,friendlyReportFilename} from "./friendly.mjs";
+// Recurring audits repeat only the catalogued-flaw test, never injection or file guessing.
+const SCHEDULED_KNOWN=[...HOSTED_PASSIVE,"nuclei"];
 const severities=new Set(["info","low","medium","high","critical","warning"]);
 async function webAsset(env,user,pid,assetId){
  if(!/^[a-f0-9-]{36}$/.test(assetId||""))fail(422,"Escolha o site");
@@ -12,7 +14,7 @@ async function webAsset(env,user,pid,assetId){
  if(!asset||asset.kind!=="web")fail(404,"Site não encontrado");
  return asset;
 }
-export async function startScan(env,user,pid,b,{origin,ensureDomain}){
+export async function startScan(env,user,pid,b,{origin,ensureDomain,tools:chosen}){
  if(!executorUrl(env))fail(503,"Auditoria web ainda não disponível neste ambiente");
  const mode=b.mode==="active"?"active":b.mode==="passive"?"passive":fail(422,"Escolha o tipo de auditoria");
  if(b.authorized!==true)fail(422,"Confirme que você tem autorização para auditar este site");
@@ -36,7 +38,7 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain}){
  // Protects the operator's executor budget regardless of the number of accounts.
  const cap=Number(env.SAAS_DAILY_SCAN_LIMIT||60);
  if(Number((await q(env,"SELECT COUNT(*) AS n FROM saas_scans WHERE created>=?",t-86400).first()).n)>=cap)fail(429,"Limite diário de auditorias do serviço atingido. Tente amanhã.");
- const id=random(16),tools=mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE]:HOSTED_PASSIVE;
+ const id=random(16),tools=chosen||(mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE]:HOSTED_PASSIVE);
  await q(env,"INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",w,pid,id,asset.id,url,JSON.stringify(tools),mode,user.id,t,t).run();
  // No evidence, no audit: the record is saved before the executor is called.
  await recordAudit(env,user,declared,{scan:id,url,mode,scheduled:b.scheduled===true});
@@ -50,7 +52,7 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain}){
 }
 export async function listScans(env,user,pid){
  const rows=(await q(env,"SELECT id,asset_id,url,mode,status,error,created,updated,report_id FROM saas_scans WHERE workspace_id=? AND project_id=? ORDER BY created DESC,id LIMIT 50",user.workspace_id,pid).all()).results;
- const schedules=(await q(env,"SELECT asset_id,frequency,next_run,last_error FROM saas_scan_schedules WHERE workspace_id=? AND project_id=?",user.workspace_id,pid).all()).results;
+ const schedules=(await q(env,"SELECT s.asset_id,s.frequency,s.next_run,s.last_error,k.asset_id IS NOT NULL AS known FROM saas_scan_schedules s LEFT JOIN saas_schedule_known k USING(workspace_id,project_id,asset_id) WHERE s.workspace_id=? AND s.project_id=?",user.workspace_id,pid).all()).results;
  return {available:!!executorUrl(env),scans:rows,schedules};
 }
 export async function scanReport(env,user,pid,id,format){
@@ -84,18 +86,23 @@ export async function finishScan(env,report,{ingest,createReport}){
 }
 export async function setSchedule(env,user,pid,b){
  const asset=await webAsset(env,user,pid,b.assetId);
- if(b.frequency==="off"){await q(env,"DELETE FROM saas_scan_schedules WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).run();return {ok:true}}
+ const forget=q(env,"DELETE FROM saas_schedule_known WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id);
+ if(b.frequency==="off"){await forget.run();await q(env,"DELETE FROM saas_scan_schedules WHERE workspace_id=? AND project_id=? AND asset_id=?",user.workspace_id,pid,asset.id).run();return {ok:true}}
  if(!["daily","weekly"].includes(b.frequency))fail(422,"Frequência inválida");
  if(b.authorized!==true)fail(422,"Confirme que você tem autorização para auditar este site");
  const plan=await entitlement(env,user.workspace_id);
  if(!plan.schedule||b.frequency==="daily"&&plan.schedule!=="daily")fail(402,b.frequency==="daily"?"O monitoramento diário faz parte do plano Agência":"O monitoramento automático faz parte dos planos Pro e Agência");
+ const known=b.known===true;
+ if(known&&!await activeApproved(env,user.workspace_id,pid,asset.id))fail(403,"Para procurar falhas conhecidas, peça antes a liberação dos testes ativos em Autorização do site");
  await q(env,"INSERT INTO saas_scan_schedules(workspace_id,project_id,asset_id,frequency,next_run,created_by) VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,project_id,asset_id) DO UPDATE SET frequency=excluded.frequency,created_by=excluded.created_by,last_error=NULL",user.workspace_id,pid,asset.id,b.frequency,now(),user.id).run();
+ if(known)await q(env,"INSERT INTO saas_schedule_known(workspace_id,project_id,asset_id,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",user.workspace_id,pid,asset.id,now()).run();
+ else await forget.run();
  return {ok:true};
 }
-/** Cron. Scheduled audits are always conservative and pass through the same checks as manual ones. */
+/** Cron. Conservative unless the customer asked for known flaws on an approved site. Every audit passes through the same checks as manual ones. */
 export async function runSchedules(env,deps){
  if(!executorUrl(env)||!deps.origin)return 0;
- const t=now(),due=(await q(env,"SELECT s.*,u.role FROM saas_scan_schedules s JOIN saas_users u ON u.id=s.created_by AND u.workspace_id=s.workspace_id WHERE s.next_run<=? ORDER BY s.next_run LIMIT 3",t).all()).results;
+ const t=now(),due=(await q(env,"SELECT s.*,u.role,k.asset_id IS NOT NULL AS known FROM saas_scan_schedules s LEFT JOIN saas_schedule_known k USING(workspace_id,project_id,asset_id) JOIN saas_users u ON u.id=s.created_by AND u.workspace_id=s.workspace_id WHERE s.next_run<=? ORDER BY s.next_run LIMIT 3",t).all()).results;
  let sent=0;
  for(const s of due){
   const next=t+(s.frequency==="daily"?86400:7*86400);
@@ -106,7 +113,10 @@ export async function runSchedules(env,deps){
   try{
    const plan=await entitlement(env,s.workspace_id);
    if(s.role==="viewer"||!plan.schedule||s.frequency==="daily"&&plan.schedule!=="daily")fail(402,"O plano atual não inclui este monitoramento");
-   await startScan(env,{id:s.created_by,workspace_id:s.workspace_id,role:s.role},s.project_id,{assetId:s.asset_id,mode:"passive",authorized:true,scheduled:true},deps);sent++;
+   // Without a valid approval the site keeps its conservative audit, and the panel says what was left out.
+   const known=!!s.known&&plan.active&&await activeApproved(env,s.workspace_id,s.project_id,s.asset_id);
+   await startScan(env,{id:s.created_by,workspace_id:s.workspace_id,role:s.role},s.project_id,{assetId:s.asset_id,mode:known?"active":"passive",authorized:true,confirmActive:known,scheduled:true},{...deps,tools:known?SCHEDULED_KNOWN:HOSTED_PASSIVE});sent++;
+   if(s.known&&!known)error="Falhas conhecidas não foram testadas: os testes ativos deste site não estão liberados";
   }catch(e){error=String(e.message||e).slice(0,200)}
   await q(env,"UPDATE saas_scan_schedules SET last_error=? WHERE workspace_id=? AND project_id=? AND asset_id=?",error,s.workspace_id,s.project_id,s.asset_id).run();
  }

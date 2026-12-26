@@ -103,6 +103,38 @@ test("agendamento respeita plano, não acumula e auditoria sem resposta expira",
  assert.equal((await api(env,`projects/${pid}/scans`,"GET",undefined,a)).j.scans[0].status,"failed");
  assert.equal((await deliver(env,orders[0])).status,401);
 });
+test("falhas conhecidas na auditoria automática exigem pedido e liberação",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ const set=(x={})=>api(env,`projects/${pid}/schedule`,"POST",{assetId:asset.id,frequency:"weekly",authorized:true,...x},a);
+ const status=s=>env.DB.prepare("UPDATE saas_site_declarations SET active_status=?").bind(s).run();
+ const cron=async()=>{await env.DB.prepare("UPDATE saas_scan_schedules SET next_run=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ const row=async()=>(await api(env,`projects/${pid}/scans`,"GET",undefined,a)).j.schedules[0];
+ assert.equal((await set({known:true})).status,403);
+ await status("approved");
+ // Approval alone never turns a recurring audit into an active one.
+ assert.equal((await set()).status,200);await cron();assert.equal(orders[0].mode,"passive");await deliver(env,orders[0]);
+ assert.equal((await set({known:true})).status,200);assert.equal((await row()).known,1);
+ await cron();assert.equal(orders[1].mode,"active");assert.ok(orders[1].tools.includes("nuclei"));
+ for(const x of ["zap-ativo","ffuf","feroxbuster"])assert.ok(!orders[1].tools.includes(x),x);
+ assert.equal((await deliver(env,orders[1])).status,200);
+ await status("none");await cron();assert.equal(orders[2].mode,"passive");assert.match((await row()).last_error,/^Falhas conhecidas/);
+ await deliver(env,orders[2]);
+ await set({frequency:"off"});assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM saas_schedule_known").bind().first()).n,0);
+});
+test("auditoria ativa completa cabe no relatório e traz os achados novos em português",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ assert.equal((await api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"active",authorized:true,confirmActive:true},a)).status,201);
+ const o=orders[0];assert.ok(o.tools.length>10&&o.tools.includes("zap-ativo"));
+ const findings=[["email","dmarc-ausente","medium",""],["zap-ativo","40018","high",o.url+"item?id=1"],["subdominios","subdominio-abandonado","high","https://velho.loja.empresa-teste.com.br/"],["versoes","sem-suporte-php","medium",o.url]].map(([tool,rule_id,severity,url])=>({tool,rule_id,severity,url,title:"PHP 7.4 não recebe mais correções",description:"d"}));
+ assert.equal((await deliver(env,o,report(o,{findings}))).status,200);
+ assert.equal((await api(env,`projects/${pid}/findings`,"GET",undefined,a)).j.length,4);
+ const html=(await api(env,`projects/${pid}/scans/${o.id}.html`,"GET",undefined,a)).j;
+ for(const x of ["DMARC","SQL injection","Subdomínio aponta","PHP 7.4 não recebe"])assert.ok(html.includes(x),x);
+ assert.ok(!html.includes("Alerta técnico para validação"));
+});
 test("painel administrativo usa o executor privado e recusa sqlmap",async t=>{
  const env=fixture(),orders=executor(t,env),l=await call(env,"/api/login","POST",{password:env.ADMIN_PASSWORD}),s={cookie:l.cookie,csrf:l.j.csrf};
  const target=(await call(env,"/api/targets","POST",{name:"Site",url:"https://empresa-teste.com.br/",permission:"Contrato assinado 2026",valid_until:"2099-01-01",confirmed:true},s)).j;

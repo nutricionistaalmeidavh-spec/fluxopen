@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -27,12 +28,37 @@ IMAGES = {
 }
 TIMEOUTS = {"zap": 360, "nuclei": 300, "subfinder": 120, "httpx": 90,
             "katana": 180, "ffuf": 150, "feroxbuster": 180,
-            "sqlmap": 240, "testssl": 360, "nikto": 210}
+            "sqlmap": 240, "testssl": 360, "nikto": 210, "zap-ativo": 720}
 NATIVE_TIMEOUTS = {"nuclei": 900, "testssl": 900}
+# Only on the private executor. INTERNAL checks read public records and never contact the audited site.
+INTERNAL = ("email", "subdominios", "versoes")
 # Without explicit templates Nuclei exits immediately and used to look like a clean result.
 NUCLEI_FOLDERS = ("http/exposures", "http/misconfiguration", "http/takeovers", "http/cves/2025", "http/cves/2026")
 NUCLEI_REPOSITORY = "https://github.com/projectdiscovery/nuclei-templates.git"
 MISC = {"ffuf", "feroxbuster", "sqlmap"}
+
+# ZAP active rules, limited to SQL injection and reflected XSS.
+ZAP_ACTIVE_RULES = (40018, 40012)
+# Links that change data or end the session are never opened by the active test.
+ZAP_EXCLUDE = r"(?i).*(logout|logoff|signout|sair|delete|remove|excluir|apagar|deletar|remover|cancel|unsubscribe).*"
+
+def zap_plan(target, root):
+    """Automation plan as JSON (valid YAML). Forms sent by POST are never submitted."""
+    site = urlsplit(target)
+    base = site.scheme + "://" + site.netloc
+    return {"env": {"contexts": [{"name": "site", "urls": [target], "includePaths": [re.escape(base) + r"(/.*)?(\?.*)?"],
+                                  "excludePaths": [ZAP_EXCLUDE]}],
+                    "parameters": {"failOnError": True, "failOnWarning": False, "progressToStdout": True}},
+            "jobs": [
+                {"type": "passiveScan-config", "parameters": {"maxAlertsPerRule": 1, "scanOnlyInScope": True, "enableTags": False}},
+                {"type": "spider", "parameters": {"context": "site", "maxDuration": 2, "maxDepth": 4, "threadCount": 1,
+                                                  "processForm": True, "postForm": False}},
+                {"type": "activeScan", "parameters": {"context": "site", "maxRuleDurationInMins": 4, "maxScanDurationInMins": 8,
+                                                      "delayInMs": 200, "threadPerHost": 1, "addQueryParam": False},
+                 "policyDefinition": {"defaultStrength": "low", "defaultThreshold": "off",
+                                      "rules": [{"id": rule, "strength": "low", "threshold": "medium"} for rule in ZAP_ACTIVE_RULES]}},
+                {"type": "report", "parameters": {"template": "traditional-json", "reportDir": str(root),
+                                                  "reportFile": "zap-ativo.json"}}]}
 
 def command(tool, target, host):
     """Arguments are lists, never shells; scope remains the single input host."""
@@ -41,13 +67,13 @@ def command(tool, target, host):
                 "-J", "zap.json", "-r", "zap.html"]
     if tool == "nuclei":
         return ["-u", target, "-jsonl", "-o", "/out/nuclei.jsonl", "-rl", "2",
-                "-c", "1", "-timeout", "8", "-retries", "0", "-ni",
+                "-c", "1", "-timeout", "8", "-retries", "0", "-ni", "-dut",
                 "-etags", "dos,stress,fuzz,intrusive", "-duc", "-severity", "medium,high,critical"] + [
                     part for folder in NUCLEI_FOLDERS for part in ("-t", "/out/nuclei-templates/" + folder)]
     if tool == "subfinder":
         return ["-d", host, "-silent", "-o", "/out/subfinder.txt"]
     if tool == "httpx":
-        return ["-u", target, "-json", "-silent", "-o", "/out/httpx.jsonl"]
+        return ["-u", target, "-json", "-silent", "-td", "-o", "/out/httpx.jsonl"]
     if tool == "katana":
         return ["-u", target, "-d", "1", "-rl", "2", "-c", "1", "-silent",
                 "-jsonl", "-fs", "fqdn", "-o", "/out/katana.jsonl"]
@@ -88,6 +114,10 @@ def docker_args(tool, root):
 
 def native_args(tool, target, host, root):
     """Same arguments without Docker, for isolated single-use containers (Modal executor)."""
+    if tool == "zap-ativo":
+        plan = root / "zap-ativo.yaml"
+        plan.write_text(json.dumps(zap_plan(target, root)))
+        return ["zap.sh", "-cmd", "-silent", "-autorun", str(plan)]
     binaries = {"nuclei": "nuclei", "subfinder": "subfinder", "httpx": "pd-httpx",
                 "katana": "katana", "testssl": "testssl.sh"}
     prefix = [binaries[tool]] if tool in binaries else []
@@ -101,16 +131,33 @@ def native_args(tool, target, host, root):
     return prefix + args
 
 def prepare_templates(root):
-    """Use the copy baked in the executor image, or fetch the public templates once per audit."""
+    """Fetch today's public templates once per audit; the copy baked in the image is only a fallback."""
     target = root / "nuclei-templates"
     baked = Path("/opt/nuclei-templates")
     if target.exists():
         return
-    if baked.is_dir():
+    try:
+        subprocess.run(["git", "clone", "-q", "--depth", "1", NUCLEI_REPOSITORY, str(target)],
+                       check=True, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        if not baked.is_dir():
+            raise
+        shutil.rmtree(target, ignore_errors=True)
         target.symlink_to(baked)
-        return
-    subprocess.run(["git", "clone", "-q", "--depth", "1", NUCLEI_REPOSITORY, str(target)],
-                   check=True, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def exploited_templates(root, prefix):
+    """Older CVEs known to be exploited in real attacks (CISA KEV tag). Recent years already run in full."""
+    base = root / "nuclei-templates"
+    chosen = []
+    for path in sorted((base / "http" / "cves").glob("*/*.yaml")):
+        if "http/cves/" + path.parent.name in NUCLEI_FOLDERS:
+            continue
+        if re.search(r"(?m)^\s*tags:.*\bkev\b", path.read_text(errors="replace")):
+            chosen.append(prefix + "/nuclei-templates/" + path.relative_to(base).as_posix())
+    if not chosen:
+        return []
+    (root / "kev.txt").write_text("\n".join(chosen) + "\n")
+    return ["-t", prefix + "/kev.txt"]
 
 def parse_jsonl(path, max_rows=100):
     if not path.exists():
@@ -184,6 +231,11 @@ def normalize_inventory(tool, root, host):
 def normalize_findings(tool, root):
     """Normalize structured findings and ZAP stdout fallback, never infer exploits."""
     findings = []
+    if tool in INTERNAL:
+        try:
+            return json.loads((root / (tool + ".json")).read_text())[:150]
+        except (OSError, ValueError):
+            return []
     if tool == "nuclei":
         for item in parse_jsonl(root / "nuclei.jsonl"):
             if not isinstance(item, dict):
@@ -194,14 +246,17 @@ def normalize_findings(tool, root):
                 "title": str(meta.get("name", item.get("template-id", "Nuclei")))[:180],
                 "url": str(item.get("matched-at", ""))[:500],
                 "description": str(item.get("template-id", ""))[:300]})
-    elif tool == "zap":
-        path = root / "zap.json"
+    elif tool in ("zap", "zap-ativo"):
+        path = root / (tool + ".json")
         if path.exists():
             try:
                 data = json.loads(path.read_text(errors="replace"))
                 for site in data.get("site", []) if isinstance(data, dict) else []:
                     for alert in site.get("alerts", []):
                         if not isinstance(alert, dict):
+                            continue
+                        # The second ZAP run also reports passive alerts, already sent by "zap".
+                        if tool == "zap-ativo" and str(alert.get("pluginid")) not in map(str, ZAP_ACTIVE_RULES):
                             continue
                         raw_instances = alert.get("instances", [])
                         instances = raw_instances if isinstance(raw_instances, list) else []
@@ -213,7 +268,7 @@ def normalize_findings(tool, root):
                             count = max(1, len(instances))
                         risk = str(alert.get("riskdesc", alert.get("riskcode", "info"))).split(" ")[0].lower()
                         severity = {"0": "info", "1": "low", "2": "medium", "3": "high"}.get(risk, risk)
-                        findings.append({"tool": "zap",
+                        findings.append({"tool": tool,
                             "rule_id": str(alert.get("pluginid", alert.get("alertRef", "")))[:60],
                             "severity": severity, "title": str(alert.get("name", ""))[:180],
                             "url": urls[0] if urls else str(site.get("@name", ""))[:500],
@@ -221,7 +276,7 @@ def normalize_findings(tool, root):
                             "description": str(alert.get("desc", ""))[:500]})
             except (ValueError, OSError):
                 pass
-        if not findings and (root / "zap.log").is_file():
+        if tool == "zap" and not findings and (root / "zap.log").is_file():
             # ZAP report generation may fail even though baseline warnings are printed.
             # Preserve rule IDs and occurrences; warnings are NOT confirmed exploits.
             log = (root / "zap.log").read_text(errors="replace")[-60000:]
@@ -309,7 +364,7 @@ def excerpt(root, tool, stdout):
         "subfinder": "subfinder.txt", "httpx": "httpx.jsonl",
         "katana": "katana.jsonl", "ffuf": "ffuf.json",
         "feroxbuster": "feroxbuster.jsonl", "testssl": "testssl.json",
-        "nikto": "nikto.json",
+        "nikto": "nikto.json", "zap-ativo": "zap-ativo.json",
     }
     filename = filenames.get(tool)
     preview = ""
@@ -324,8 +379,31 @@ def excerpt(root, tool, stdout):
     log = (stdout or "")[-2000:]
     return (("Dados de " + filename + ":\n" + preview + "\n") if preview else "") + log
 
+def internal(tool, target, host, root):
+    """Python checks of the private executor; findings go through the same path as the scanners."""
+    from scanner import dns_checks
+    if tool == "email":
+        status, findings, notes = dns_checks.email(host)
+    elif tool == "subdominios":
+        path = root / "subfinder.txt"
+        names = path.read_text(errors="replace").lower().split() if path.exists() else []
+        status, findings, notes = dns_checks.abandoned(host, names)
+    else:
+        path = root / "httpx.jsonl"
+        if not path.exists():
+            return "skipped", "O site não respondeu ao teste que mostra as versões."
+        status, findings, notes = dns_checks.outdated(parse_jsonl(path), target)
+    (root / (tool + ".json")).write_text(json.dumps(findings, ensure_ascii=False))
+    return status, notes
+
 def execute(tool, target, host, root, native=False, env=None):
     began = time.time()
+    if tool in INTERNAL:
+        try:
+            status, notes = internal(tool, target, host, root)
+        except Exception as exc:  # A failed lookup must never look like a clean result.
+            status, notes = "error", "Consulta não concluída: " + type(exc).__name__
+        return dict(tool=tool, status=status, seconds=round(time.time() - began, 1), excerpt=notes[:8000])
     if tool == "testssl" and urlsplit(target).scheme != "https":
         return dict(tool=tool, status="skipped", seconds=0, excerpt="TLS não se aplica a uma URL HTTP.")
     if tool == "sqlmap" and not urlsplit(target).query:
@@ -336,8 +414,10 @@ def execute(tool, target, host, root, native=False, env=None):
             prepare_templates(root)
         command_line = (native_args(tool, target, host, root) if native
                         else docker_args(tool, root) + command(tool, target, host))
+        if tool == "nuclei":
+            command_line += exploited_templates(root, str(root) if native else "/out")
         result = subprocess.run(command_line, cwd=root if native else ROOT, env=env, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=NATIVE_TIMEOUTS.get(tool, TIMEOUTS[tool]) if native else TIMEOUTS[tool], check=False, errors="replace")
         log = result.stdout[-60000:]
         (root / (tool + ".log")).write_text(log)
@@ -348,6 +428,8 @@ def execute(tool, target, host, root, native=False, env=None):
             status = "error"
         # Some scanner wrappers return 0 after printing CLI usage instead of running.
         if tool == "nikto" and re.search(r"(?im)^\s*(?:Usage:|Options:|Invalid option|Unknown option)", log):
+            status = "error"
+        if tool == "zap-ativo" and not (root / "zap-ativo.json").exists():
             status = "error"
         # ZAP stdout can contain findings even when structured report generation fails.
         if tool == "zap" and re.search(r"Automation plan failures|NoSuchFileException|failed to generate report", log, re.I):

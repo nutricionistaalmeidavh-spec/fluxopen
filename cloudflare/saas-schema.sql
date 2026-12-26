@@ -261,6 +261,12 @@ CREATE TABLE IF NOT EXISTS saas_scan_schedules (
  FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
 );
 CREATE INDEX IF NOT EXISTS saas_schedules_due ON saas_scan_schedules(next_run);
+-- Auditoria automática que também procura falhas conhecidas. Só existe com pedido do cliente e site liberado.
+CREATE TABLE IF NOT EXISTS saas_schedule_known (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, asset_id TEXT NOT NULL, created INTEGER NOT NULL,
+ PRIMARY KEY(workspace_id,project_id,asset_id),
+ FOREIGN KEY(workspace_id,project_id,asset_id) REFERENCES saas_assets(workspace_id,project_id,id)
+);
 CREATE TABLE IF NOT EXISTS executor_keys (
  id INTEGER PRIMARY KEY CHECK(id=1), public_x TEXT NOT NULL, secret TEXT NOT NULL, iv TEXT NOT NULL, created INTEGER NOT NULL
 );
