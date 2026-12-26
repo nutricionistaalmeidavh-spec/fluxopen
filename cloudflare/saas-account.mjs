@@ -47,7 +47,7 @@ export async function removeMember(env,user,id){
  return {ok:true};
 }
 // Children first: foreign keys are enforced.
-const projectTables=["saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_site_declarations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
+const projectTables=["saas_schedule_known","saas_scan_schedules","saas_scans","saas_finding_details","saas_finding_history","saas_finding_assignments","saas_observations","saas_findings","saas_reports","saas_authorizations","saas_site_declarations","saas_incident_reads","saas_incident_history","saas_incidents","saas_security_events","saas_security_agents","saas_event_counters","saas_runner_tokens","saas_github_oauth","saas_github_events","saas_github_connections","saas_assets"];
 export async function removeProject(env,user,project,b){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  if(b.confirm!==project.name)fail(422,"Digite o nome do projeto para confirmar");

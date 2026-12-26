@@ -142,7 +142,7 @@ export async function createReport(env,user,pid,b){
  await db(env,"INSERT INTO saas_reports(workspace_id,project_id,id,asset_id,commit_sha,modules,provenance,created,created_by) VALUES (?,?,?,?,?,?,?,?,?)",user.workspace_id,pid,rid,assetId,commit,JSON.stringify(modules),provenance,now(),user.id).run();
  return json({id:rid,provenance},201);
 }
-const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","blindora"]);
+const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","email","subdominios","versoes","zap-ativo","blindora"]);
 // Reports exported by Blindora Local 1.0.0 used Portuguese levels and Windows paths.
 const legacyLevel={Alta:"high",Revisar:"medium"};
 function compatible(f){return f?.tool==="Blindora"&&typeof f.location==="string"?{...f,tool:"blindora",severity:legacyLevel[f.severity]||f.severity,location:f.location.replace(/\\/g,"/")}:f}
@@ -321,7 +321,7 @@ export async function handleSaas(req,env,adminAuth){
    if(sid&&method==="GET"){
     const r=await scanReport(env,user,pid,sid,html?"html":"json");
     if(!html)return json(r.report);
-    return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
+    return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; font-src data:; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
    }
   }
   const activeRequest=path.match(/^projects\/([a-f0-9-]{36})\/active-request$/);

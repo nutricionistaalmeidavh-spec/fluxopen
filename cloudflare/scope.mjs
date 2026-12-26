@@ -17,7 +17,7 @@ export function normalizeTarget(raw) {
 }
 /** row: {url, mode, tools: JSON string} as authorized when the audit was created. */
 export function validateReport(report,row){
-  if(report.url!==row.url||report.mode!==row.mode||!Array.isArray(report.modules)||report.modules.length>10||!Array.isArray(report.findings)||report.findings.length>200)fail(422,"Relatório fora do escopo");
+  if(report.url!==row.url||report.mode!==row.mode||!Array.isArray(report.modules)||report.modules.length>16||!Array.isArray(report.findings)||report.findings.length>200)fail(422,"Relatório fora do escopo");
   const allowed=JSON.parse(row.tools);
   if(report.modules.some(m=>!m||typeof m!=="object"||!allowed.includes(m.tool)||!["ok","warning","error","skipped","timeout"].includes(m.status)||typeof m.excerpt!=="string"||m.excerpt.length>16000))fail(422,"Módulos inválidos");
   if(report.findings.some(f=>!f||typeof f!=="object"||!allowed.includes(f.tool)||typeof f.severity!=="string"||f.severity.length>30||typeof f.title!=="string"||f.title.length>500||typeof f.url!=="string"||f.url.length>2048||f.urls!==undefined&&(!Array.isArray(f.urls)||f.urls.length>12||f.urls.some(u=>typeof u!=="string"||u.length>2048))))fail(422,"Achados inválidos");

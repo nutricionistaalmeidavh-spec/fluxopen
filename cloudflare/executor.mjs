@@ -5,8 +5,10 @@ import {validateReport} from "./scope.mjs";
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
-export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder"];
-export const HOSTED_ACTIVE=["nuclei","ffuf","feroxbuster"];
+export const HOSTED_PASSIVE=["zap","testssl","httpx","katana","subfinder","email","subdominios","versoes"];
+export const HOSTED_ACTIVE=["nuclei","zap-ativo","ffuf"];
+// Same word list as FFUF: kept only for the administrator's own choice.
+const HOSTED_EXTRA=["feroxbuster"];
 const TOKEN_TTL=5400;
 export function executorUrl(env){
  if(!env.MODAL_EXECUTOR_URL)return null;
@@ -46,7 +48,7 @@ export async function publicKey(env){return {kty:"OKP",crv:"Ed25519",x:(await ke
 export async function dispatchAudit(env,{id,url,tools,mode,origin,kind},fetcher=fetch){
  const target=executorUrl(env);
  if(!target)fail(503,"Executor de auditorias ainda não configurado");
- if(tools.some(t=>![...HOSTED_PASSIVE,...HOSTED_ACTIVE].includes(t)))fail(422,"SQLmap e Nikto não rodam no executor privado. Desmarque esses módulos.");
+ if(tools.some(t=>![...HOSTED_PASSIVE,...HOSTED_ACTIVE,...HOSTED_EXTRA].includes(t)))fail(422,"SQLmap e Nikto não rodam no executor privado. Desmarque esses módulos.");
  const token=random(),t=now();
  await q(env,"INSERT INTO executor_tokens(scan_id,token_hash,kind,expires) VALUES(?,?,?,?)",id,await digest(token),kind,t+TOKEN_TTL).run();
  try{

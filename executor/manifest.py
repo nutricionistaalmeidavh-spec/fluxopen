@@ -10,8 +10,8 @@ import urllib.request
 KEY_PATH = "/.well-known/blindora-executor.json"
 CALLBACK_PATH = "/api/executor/callback"
 # sqlmap and Nikto are not offered here because of their commercial licensing terms.
-PASSIVE = ("zap", "subfinder", "httpx", "katana", "testssl")
-HOSTED = PASSIVE + ("nuclei", "ffuf", "feroxbuster")
+PASSIVE = ("zap", "subfinder", "httpx", "katana", "testssl", "email", "subdominios", "versoes")
+HOSTED = PASSIVE + ("nuclei", "zap-ativo", "ffuf", "feroxbuster")
 MAX_BODY = 8192
 
 class Rejected(ValueError):

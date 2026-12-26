@@ -1,8 +1,11 @@
 /**
- * Blindora standalone security report layout.
- * No browser scripts, remote fonts, external stylesheets or paid dependencies.
- * The original signed report is not modified. Technical evidence stays collapsed.
+ * Blindora standalone security report: the first page is for the owner of the site, the plan is for whoever fixes it and
+ * the technical records stay collapsed. Same words, order and plates as the customer panel. Rules in DESIGN.md.
+ * One file, no scripts, no remote fonts or stylesheets. The original signed report is not modified.
  */
+import {explain,PLATES,ICONS,guideData} from "./panel-guide.mjs";
+import {TOP,SIDE} from "./panel-style.mjs";
+import {FONT_BASE64} from "./landing-font.mjs";
 function redactEvidence(value){
   return String(value??"")
     .replace(/(^|\n)(\s*(?:authorization|cookie|set-cookie|x-api-key)\s*:\s*)[^\r\n]*/gi,"$1$2[OCULTO]")
@@ -37,112 +40,124 @@ function displayURL(raw){
     return htmlEscape(shown)+(u.search?" <span class=\"redacted\">(parâmetros ocultos)</span>":"");
   }catch{return htmlEscape(String(raw).slice(0,100))}
 }
-function labels(key){
-  return ({alta:"Alta prioridade",media:"Média prioridade",baixa:"Baixa prioridade",revisar:"Revisar",informativo:"Informativo"})[key]||"Revisar";
+const RANKS=["Corrija primeiro","Resolva quando puder","Resolva quando puder","Precisa de confirmação","Só para você saber"],WEIGHT=["alta","media","baixa","revisar","info"];
+const PRIORITY={alta:0,media:1,baixa:2,revisar:3,informativo:4},BY_SEVERITY={critical:0,high:0,medium:1,low:2,warning:3,warn:3,info:4};
+const TOOL={zap:"Páginas do site",testssl:"Conexão segura",httpx:"Resposta do servidor",katana:"Endereços das páginas",subfinder:"Endereços ligados ao site",nuclei:"Falhas conhecidas",ffuf:"Arquivos esquecidos",feroxbuster:"Pastas esquecidas",nikto:"Servidor",sqlmap:"Banco de dados"};
+const STATUS={ok:"Conferido",warning:"Conferido, com avisos",error:"Não terminou",skipped:"Não se aplica"};
+const DONE=["ok","warning","completed"];
+const plural=(n,one,many)=>n+" "+(n===1?one:many);
+/** Same order as the customer panel: the priority of the text, raised when the tool reported something high. */
+function problems(friendly){
+  const guide=guideData(),known=Object.keys(guide);
+  const all=(friendly.items||[]).map(item=>{
+    const own=Object.hasOwn(guide,item.id),bySeverity=BY_SEVERITY[item.severity]??3;
+    const help=explain(item.id,{tool:item.tool,rule_id:item.ruleId||"",title:item.scannerTitle||""});
+    return {item,own,help,title:help.title,rank:own?(bySeverity===0?0:PRIORITY[item.priority]??3):bySeverity,
+      top:({critical:0,high:1})[item.severity]??2,at:own?known.indexOf(item.id):99};
+  }).sort((a,b)=>a.rank-b.rank||a.top-b.top||a.at-b.at||a.title.localeCompare(b.title,"pt-BR")||a.item.id.localeCompare(b.item.id));
+  const total={},n={};for(const x of all)total[x.title]=(total[x.title]||0)+1;
+  for(const x of all){const t=x.title;if(total[t]>1){n[t]=(n[t]||0)+1;x.title=t+" ("+n[t]+" de "+total[t]+")"}}
+  return all;
 }
-const GROUPS=[
-  {priority:"alta",title:"Ações prioritárias",note:"Itens que merecem atenção primeiro, sujeitos a confirmação técnica."},
-  {priority:"media",title:"Melhorias recomendadas",note:"Medidas úteis para aumentar a proteção do site."},
-  {priority:"revisar",title:"Pontos que exigem confirmação",note:"Alertas automáticos ainda não demonstram uma falha explorável."},
-  {priority:"baixa",title:"Ajustes complementares",note:"Configurações opcionais ou de menor prioridade."},
-  {priority:"informativo",title:"Informações da análise",note:"Registros que não representam, isoladamente, vulnerabilidades."}
-];
-function renderedCard(item,i,compact=false){
+/** The block of plates, still: out of place when there is a problem, only the outline when it was not checked. */
+function block(open,modules){
+  const guide=guideData(),keys=[...new Set([...open.slice(0,6).map(x=>x.item.id),...PLATES])].slice(0,6),slots=[];
+  [1,3,4,0,2,5].forEach((pos,i)=>{slots[pos]=keys[i]});
+  const dir=[-1,1,-1,-1,1,1],checked=tool=>modules.some(m=>m.tool===tool&&DONE.includes(m.status));
+  return '<svg class="bloco" viewBox="0 -8 280 392" aria-hidden="true">'+[5,4,3,2,1,0].map(i=>{
+    const key=slots[i],x=open.find(p=>p.item.id===key),out=x?50:0;
+    const cls=x?"fora "+WEIGHT[x.rank]:checked(guide[key]?.tool)?"":"vazia";
+    return '<g class="placa '+cls+'" transform="translate('+out*dir[i]+' '+(i*40+out*.516).toFixed(1)+')"><path class="l" d="'+SIDE+'"/><path class="t" d="'+TOP+'"/><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="'+(ICONS[key]||ICONS.other)+'"/>'+(x?'<ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/>':"")+'</g>';
+  }).join("")+'</svg>';
+}
+function messageFor(x,host){
+  const g=x.help,f=x.item,where=f.urls?.[0]||"https://"+host+"/";
+  if(x.own)return g.message.replace("{site}",host);
+  const original=(f.scannerTitle||f.id)+(f.ruleId&&!String(f.scannerTitle).includes(f.ruleId)?" ["+f.ruleId+"]":"");
+  return "Olá! A auditoria apontou: "+original+", em "+where.split(/[?#]/)[0]+". "+(g.ask||"Podem conferir?");
+}
+function evidence(item){
   const urls=(item.urls||[]).slice(0,8);
-  const urlContent=urls.length?'<div class="scope"><strong>Onde foi observado</strong><ul>'+urls.map(u=>'<li>'+displayURL(u)+'</li>').join("")+'</ul></div>':"";
-  const evidence=(item.evidence||[]).map(htmlEscape).join("\n");
-  const detail='<details class="evidence"><summary>Ver evidências do scanner</summary><div class="evidence-body"><div><b>Origem:</b> '+htmlEscape(item.tool)+' · '+htmlEscape(item.source||"scanner")+' · '+safeInt(item.occurrences)+' ocorrência(s) relatada(s)</div>'+urlContent+'<pre>'+evidence+'</pre></div></details>';
-  const content='<p><b>O que foi identificado?</b> '+htmlEscape(item.description)+'</p>'+
-    '<p><b>Por que isso importa?</b> '+htmlEscape(item.impact)+'</p>'+
-    '<div class="fix"><span>COMO CORRIGIR</span><p>'+htmlEscape(item.recommendation)+'</p></div>'+detail;
-  if(compact)return '<details class="issue issue-compact priority-'+htmlEscape(item.priority)+'"><summary><span class="issue-index">'+String(i+1).padStart(2,"0")+'</span><span class="issue-title">'+htmlEscape(item.title)+'</span><span class="tag">'+labels(item.priority)+'</span></summary><div class="issue-inner">'+content+'</div></details>';
-  return '<article class="issue priority-'+htmlEscape(item.priority)+'"><header class="issue-head"><span class="issue-index">'+String(i+1).padStart(2,"0")+'</span><h3>'+htmlEscape(item.title)+'</h3><span class="tag">'+labels(item.priority)+'</span></header><div class="issue-inner">'+content+'</div></article>';
+  return '<details class="evidence"><summary>Detalhes para o técnico</summary>'+
+    '<div class="raw"><p>A ferramenta diz</p><code>'+htmlEscape(item.scannerTitle||item.id)+(item.ruleId?" ["+htmlEscape(item.ruleId)+"]":"")+'</code></div>'+
+    '<p><b>'+htmlEscape(item.title)+'</b></p><p>'+htmlEscape(item.description)+" "+htmlEscape(item.impact)+'</p><p><b>Como corrigir:</b> '+htmlEscape(item.recommendation)+'</p>'+
+    (urls.length?'<p><b>Onde foi observado</b></p><ul>'+urls.map(u=>'<li>'+displayURL(u)+'</li>').join("")+'</ul>':"")+
+    '<p>'+htmlEscape(item.tool)+' · '+htmlEscape(item.source||"scanner")+' · '+plural(safeInt(item.occurrences),"ocorrência relatada","ocorrências relatadas")+'</p>'+
+    ((item.evidence||[]).length?'<pre>'+item.evidence.map(htmlEscape).join("\n")+'</pre>':"")+'</details>';
 }
-function renderFindings(groups,friendly) {
-  let index=0;
-  return groups.map(g=>{
-    const matches=(friendly.items||[]).filter(x=>x.priority===g.priority);
-    if(!matches.length)return "";
-    const compact=["revisar","informativo","baixa"].includes(g.priority);
-    const cards=matches.map(x=>renderedCard(x,index++,compact)).join("");
-    return '<section class="finding-group" id="findings-'+g.priority+'"><div class="section-heading"><div><div class="section-kicker">ACHADOS · '+matches.length+' REGISTRO(S)</div><h3>'+g.title+'</h3><p>'+g.note+'</p></div><span class="group-count">'+matches.length+'</span></div>'+cards+'</section>';
-  }).join("");
+function finding(x,host){
+  const message=x.rank<4&&messageFor(x,host);
+  return '<article class="achado '+WEIGHT[x.rank]+'"><h4>'+htmlEscape(x.title)+'</h4><p class="pode">'+htmlEscape(x.help.plain)+'</p>'+
+    (message?'<div class="recado"><p class="quem">'+htmlEscape(x.help.who)+' resolve. Mande esta mensagem:</p><p class="texto">'+htmlEscape(message)+'</p></div>':"")+evidence(x.item)+'</article>';
 }
-function printStyles(){
-  return [
-    "*,*::before,*::after{box-sizing:border-box}",
-    ":root{color-scheme:light;--ink:#1f252b;--muted:#6c7783;--blue:#3f4a56;--navy:#161a1e;--line:#e4e8ec;--bg:#f5f7fa;--card:#fff;--amber:#a86e1b}",
-    "html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.58 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}",
-    ".document{width:min(1040px,100%);margin:0 auto;background:#fff;min-height:100vh;box-shadow:0 18px 70px #29303912}",
-    ".hero{background:linear-gradient(132deg,#13171b 0%,#282f38 78%,#3b4652 150%);color:#fff;padding:35px 52px 40px}",
-    ".brand{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid #ffffff25;padding-bottom:23px}",
-    ".brand-left{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:750;letter-spacing:-.04em}.mark{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:11px;background:#37414d;border:1px solid #7089a5;color:#e0eaf6;font-size:22px}",
-    ".brand-right{font-size:11px;letter-spacing:.12em;color:#aeb8c4;text-align:right;font-weight:750}",
-    ".hero-inner{padding-top:40px}.eyebrow{color:#86a4c6;letter-spacing:.18em;font-size:11px;font-weight:800}.hero h1{font-size:clamp(32px,4vw,48px);line-height:1.12;letter-spacing:-.04em;margin:11px 0 10px}.domain{font-size:clamp(18px,3vw,24px);color:#c3d0df;font-weight:620;overflow-wrap:anywhere}",
-    ".hero-meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:28px}.hero-meta span{border:1px solid #ffffff38;background:#ffffff12;border-radius:99px;padding:7px 12px;color:#eff2f6;font-size:12px}",
-    ".hero-summary{max-width:720px;color:#cdd4dc;margin:22px 0 0;font-size:14px}",
-    ".content{padding:34px 52px 50px}a{color:#3a4450;text-underline-offset:3px}",
-    ".toc{display:flex;gap:10px;flex-wrap:wrap;padding-bottom:30px;border-bottom:1px solid var(--line)}.toc a{font-size:12px;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:8px 13px;color:#4e5a68;background:#fafbfc;font-weight:650}",
-    ".block{padding-top:33px}.kicker{color:#3b5573;font-size:11px;font-weight:850;letter-spacing:.17em;text-transform:uppercase}.block h2{font-size:clamp(24px,3.3vw,31px);letter-spacing:-.035em;line-height:1.2;margin:8px 0 14px}",
-    ".callout{padding:20px 22px;border-radius:14px;background:#f1f3f6;border:1px solid #cdd6e1}.callout.incomplete{background:#fff8eb;border-color:#f3dfbb}.callout h3{font-size:18px;margin:0 0 6px}.callout p{margin:0;color:#4c5763}",
-    ".metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px}",
-    ".metric{border:1px solid var(--line);border-radius:13px;padding:16px;background:#fff}.metric strong{display:block;font-size:27px;line-height:1.2;letter-spacing:-.04em}.metric small{display:block;color:var(--muted);font-size:12px;margin-top:6px}.metric .tiny{font-size:10px;color:#8b949f}",
-    ".run-summary{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}.run-summary span{border-radius:99px;background:#f0f2f5;color:#485564;padding:6px 11px;font-size:12px;font-weight:650}",
-    ".section-heading{display:flex;align-items:start;justify-content:space-between;gap:14px;margin:30px 0 14px}.section-heading h3{margin:4px 0 2px;font-size:22px;letter-spacing:-.025em}.section-heading p{color:var(--muted);font-size:13px;margin:0}",
-    ".section-kicker{color:#606c7a;font-size:10px;letter-spacing:.16em;font-weight:800}.group-count{background:#eff1f4;border-radius:9px;min-width:33px;text-align:center;padding:6px;color:#4e5e70;font-weight:800}",
-    ".issue{border:1px solid var(--line);border-radius:13px;background:var(--card);margin:12px 0;box-shadow:0 5px 18px #21272e06;overflow:hidden}",
-    ".issue-head{display:flex;gap:13px;align-items:center;padding:18px 20px 4px}.issue-head h3{font-size:16px;line-height:1.4;flex:1;margin:0;letter-spacing:-.01em}.issue-index{font-size:11px;color:#88929d;font-weight:800;white-space:nowrap}.tag{font-size:11px;font-weight:750;border-radius:99px;padding:5px 10px;background:#fff0de;color:#955a11;white-space:nowrap}",
-    ".priority-media .tag{background:#edf3fa;color:#3a5a7f}.priority-baixa .tag,.priority-informativo .tag{background:#eef1f4;color:#40556e}.priority-revisar .tag{background:#f1f3f6;color:#5a636e}",
-    ".issue-inner{padding:8px 20px 18px}.issue-inner p{font-size:13px;color:#4e5864;margin:11px 0}.issue-inner b{color:#2a323b}",
-    ".fix{border-left:3px solid #41648b;background:#f2f4f7;border-radius:0 9px 9px 0;padding:10px 14px;margin:14px 0}.fix span{font-size:10px;letter-spacing:.12em;font-weight:850;color:#37506c}.fix p{margin:4px 0;color:#2b323a}",
-    ".evidence{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}.evidence summary{font-size:12px;color:#5a6674;cursor:pointer;font-weight:650}.evidence-body{padding:12px 0;color:#606c79;font-size:12px}.scope ul{padding-left:17px;margin:5px 0}.scope li{margin:4px 0;overflow-wrap:anywhere}.redacted{color:#8a6475;font-size:11px}",
-    ".issue-compact>summary{display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none;padding:14px 16px}.issue-compact>summary::-webkit-details-marker{display:none}.issue-title{font-size:13px;font-weight:690;flex:1;min-width:0}.issue-compact>summary:after{content:'+';font-size:20px;color:#89939f}.issue-compact[open]>summary:after{content:'−'}",
-    ".action-plan{counter-reset:task;list-style:none;padding:0;margin:17px 0}.action-plan li{counter-increment:task;display:grid;grid-template-columns:32px minmax(0,1fr);gap:13px;padding:15px 0;border-bottom:1px solid var(--line)}.action-plan li:before{content:counter(task,decimal-leading-zero);font-size:13px;color:#2b4c72;font-weight:850}.action-plan strong{font-size:14px}.action-plan p{font-size:12px;color:var(--muted);margin:5px 0}",
-    ".disclaimer{border:1px solid #e8dfca;border-radius:12px;background:#fffaf0;padding:14px 20px}.disclaimer ul{margin:0;padding-left:17px}.disclaimer li{font-size:13px;margin:7px 0;color:#5f656c}",
-    ".tech-report{border:1px solid var(--line);border-radius:10px;margin:9px 0;overflow:hidden}.tech-report>summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:13px 16px;background:#f8f9fa;font-size:13px;font-weight:750}.tech-report>summary span{margin-left:auto;color:#737e8b;font-size:12px}.tech-report pre,.evidence pre{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;padding:12px;border-radius:8px;background:#f1f3f5;color:#425061}",
-    ".tech-note{font-size:12px;color:#7e8894}.footer{border-top:1px solid var(--line);margin-top:40px;padding-top:17px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#8b949e;font-size:11px}",
-    "@media (max-width: 680px){.hero{padding:21px 21px 28px}.brand-right{font-size:9px}.hero-inner{padding-top:29px}.content{padding:19px 17px 30px}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric{padding:13px}.metric strong{font-size:24px}.toc{gap:7px}.toc a{font-size:11px;padding:7px 10px}.issue-head{flex-wrap:wrap;align-items:start;padding:16px 15px 4px}.issue-head h3{flex:1 1 calc(100% - 50px)}.issue-head .tag{margin-left:23px}.issue-inner{padding:7px 15px 16px}.issue-compact>summary{flex-wrap:wrap}.issue-title{flex:1 1 calc(100% - 50px)}.issue-compact .tag{margin-left:23px}.section-heading h3{font-size:19px}.footer{display:block}}",
-    "@page{size:A4;margin:13mm 12mm}",
-    "@media print{html{scroll-behavior:auto}body{background:white;color:#111;font-size:11px}.document{width:100%;box-shadow:none}.hero{background:#22282f!important;color:white!important;print-color-adjust:exact;-webkit-print-color-adjust:exact;padding:18px 22px 24px}.hero-inner{padding-top:15px}.hero h1{font-size:28px}.hero-meta{margin-top:15px}.content{padding:15px 5px}.toc,.evidence,.technical,.tech-note{display:none!important}.block{padding-top:17px}.block h2{font-size:20px}.metric-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.metric{padding:9px}.metric strong{font-size:20px}.issue,.finding-group,.action-plan li{break-inside:avoid;page-break-inside:avoid}.issue{margin:7px 0}.issue-head{padding:9px 12px 0}.issue-inner{padding:4px 12px 9px}.issue-inner p{margin:4px 0}.fix{margin:7px 0;padding:6px 8px}.issue-compact{display:none}.section-heading{margin:18px 0 9px}.section-heading h3{font-size:16px}.footer{margin-top:17px}}"
-  ].join("\n");
+/** Grouped by who solves it, so each part can be handed to one person. */
+function plan(open){
+  const people=[...new Set(open.map(x=>x.help.who))];
+  return people.map(who=>'<section class="pessoa"><h3>'+htmlEscape(who)+'</h3><ul class="tarefas">'+open.filter(x=>x.help.who===who).map(x=>
+    '<li><span class="caixa" aria-hidden="true"></span><div><strong>'+htmlEscape(x.title)+'</strong><p>'+htmlEscape(x.own?x.item.recommendation:x.help.ask||x.item.recommendation)+'</p><p class="nome">'+htmlEscape(x.item.scannerTitle||x.item.title)+'</p></div></li>').join("")+'</ul></section>').join("");
 }
+const CSS=`@font-face{font-family:Bricolage;src:url(data:font/woff2;base64,${FONT_BASE64}) format("woff2");font-weight:200 800}
+:root{color-scheme:light;--ink:#171b20;--soft:#505c69;--line:#d0d8e1;--mist:#e6ebf1;--row:#f0f3f7;--deep:#1c2127;--night:#12161a;--brand:#3d5a78;--sun:#a9c7e8;--red:#a61b29;--amber:#8a4b00;--low:#56687b}
+*,*:before,*:after{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--deep);color:var(--ink);font:400 17px/1.55 Bricolage,system-ui,sans-serif;-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+h1,h2,h3,h4{margin:0;font-weight:700;overflow-wrap:anywhere;text-wrap:balance}p{margin:8px 0;color:var(--soft);overflow-wrap:anywhere}a{color:var(--brand);text-underline-offset:3px}
+h2{font-size:36px;line-height:1.08;letter-spacing:-.03em}h3{font-size:22px;line-height:1.2;letter-spacing:-.02em}h4{font-size:22px;line-height:1.18;letter-spacing:-.02em}
+.dentro{width:min(980px,100%);margin:0 auto;padding-left:40px;padding-right:40px}
+.hero{color:#fff}.hero .dentro{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:10px 40px;padding-top:30px;padding-bottom:64px}
+.marca{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:26px}.marca strong{font-size:25px;letter-spacing:-.02em}.marca span{color:#ced7e1;font-size:16px;text-align:right}
+.hero h1{font-size:20px;line-height:1.3;color:var(--sun)}.site{margin:2px 0 0;color:#fff;font-size:20px}.placar{display:flex;align-items:flex-end;gap:18px;margin:36px 0 0}.numero{font-size:150px;font-weight:700;line-height:.78;letter-spacing:-.06em}.frase{margin:0;color:#fff;font-size:38px;font-weight:700;line-height:1.04;letter-spacing:-.03em}.frase em{font-style:normal;color:var(--sun)}
+.bloco{width:270px;height:auto;overflow:visible;align-self:center}.placa .t{fill:#333e49;stroke:#7288a0;stroke-width:1.6}.placa .l{fill:#12161a;stroke:#3a4652;stroke-width:1.6}.placa .i{fill:none;stroke:#a9bdd2;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.placa .p{fill:#56687b;stroke:#fff;stroke-width:2.5}
+.fora .t{fill:var(--sun);stroke:#d8e8f8}.fora .l{fill:#5d7a9a;stroke:#5d7a9a}.fora .i{stroke:#12161a}.fora.alta .p{fill:var(--red)}.fora.media .p{fill:#9a5300}.vazia .t{fill:none;stroke:#4a5866;stroke-dasharray:7 6}.vazia .l{display:none}.vazia .i{stroke:#566779}
+.folha{position:relative;margin-top:-28px;padding:44px 0 60px;border-radius:28px 28px 0 0;background:#fff}
+.toc{display:flex;flex-wrap:wrap;gap:4px 24px;margin-bottom:34px}.toc a{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
+.parte{padding-top:64px}.parte>p:first-of-type{max-width:640px}
+.resumo{max-width:680px;margin:14px 0 0;font-size:20px;line-height:1.45;color:var(--ink)}
+.status-banner{margin:26px 0 0;padding:18px 22px;border-radius:16px;background:var(--row)}.status-banner strong{font-size:18px}.status-banner p{margin:4px 0 0}.status-banner.incomplete{background:#fff1dc}.status-banner.incomplete strong{color:var(--amber)}.status-banner.incomplete p{color:#5c451f}
+.contagem{display:flex;flex-wrap:wrap;gap:10px 34px;margin:30px 0 0;padding:0;list-style:none}.contagem li{display:flex;align-items:baseline;gap:9px;font-size:17px;color:var(--soft)}.contagem b{font-size:40px;line-height:1;letter-spacing:-.04em;color:var(--c)}
+.alta{--c:var(--red)}.media{--c:var(--amber)}.baixa,.revisar,.info{--c:var(--low)}
+.primeiros{margin:32px 0 0}.primeiros h3{margin-bottom:10px}.primeiros ol{margin:0;padding:0;list-style:none}.primeiros li{position:relative;display:flex;justify-content:space-between;align-items:center;gap:8px 20px;margin-top:8px;padding:15px 18px 15px 44px;border-radius:14px;background:var(--row)}.primeiros li:before{content:"";position:absolute;left:18px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--c)}.primeiros strong{font-size:18px;line-height:1.3}.primeiros span{flex:none;color:var(--soft);font-size:16px}
+.grupo{margin:44px 0 0;color:var(--c);font-size:20px}
+.achado{padding:26px 0;border-top:1px solid var(--line)}.grupo+.achado{margin-top:12px}.achado .pode{max-width:680px;margin:8px 0 0;font-size:18px;color:var(--ink)}
+.recado{margin:16px 0 0;padding:16px;border-radius:16px;background:var(--mist)}.recado .quem{margin:0;color:var(--ink);font-weight:600}.recado .texto{margin:10px 0 0;padding:14px 16px;border-radius:11px;background:#fff;color:var(--ink);user-select:all}
+summary{min-height:48px;padding:12px 0;font-weight:600;color:var(--brand);cursor:pointer}.evidence{margin-top:6px}.evidence b{color:var(--ink)}.evidence ul{margin:0;padding-left:20px;color:var(--soft);overflow-wrap:anywhere}.redacted{color:var(--low)}
+.raw{margin:2px 0 14px;padding:14px 18px;border-radius:13px;background:var(--night)}.raw p{margin:0;color:#a3b1c0;font-size:15.5px}.raw code{color:#fff;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+pre{max-height:420px;overflow:auto;margin:10px 0;padding:14px 16px;border-radius:12px;background:var(--row);color:var(--soft);font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.pessoa{margin-top:32px}.tarefas{margin:10px 0 0;padding:0;list-style:none}.tarefas li{display:flex;gap:16px;padding:16px 0;border-top:1px solid var(--line)}.tarefas strong{font-size:18px;line-height:1.3}.tarefas p{margin:4px 0 0}.tarefas .nome{font-size:15px;color:var(--low)}.caixa{flex:none;width:24px;height:24px;margin-top:1px;border:2px solid #8596a8;border-radius:7px}
+.notas{margin:14px 0 0;padding-left:20px;color:var(--soft)}.notas li{margin:8px 0}
+.tech-report{border-top:1px solid var(--line)}.tech-report summary{display:flex;justify-content:space-between;gap:16px;min-height:56px;padding:15px 0;color:var(--ink);list-style:none}.tech-report summary::-webkit-details-marker{display:none}.tech-report summary span{flex:none;font-weight:400;color:var(--soft)}
+.rodape{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:15.5px;color:var(--soft);display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 24px}
+@media (max-width: 680px){.dentro{padding-left:20px;padding-right:20px}.hero .dentro{grid-template-columns:minmax(0,1fr);padding-top:20px;padding-bottom:50px}.marca{margin-bottom:12px}.bloco{width:218px;margin:18px auto 0}.placar{margin-top:26px;gap:14px}.numero{font-size:112px}.frase{font-size:28px}.folha{padding-top:26px;border-radius:24px 24px 0 0}.toc{gap:0 20px;margin-bottom:18px}h2{font-size:30px}.resumo{font-size:18px}.parte{padding-top:52px}.primeiros li{display:block}.primeiros span{display:block;margin-top:2px}.contagem{display:grid;gap:12px}.contagem b{min-width:34px}.tech-report summary{display:block}.tech-report summary span{display:block}}
+@page{size:A4;margin:14mm 0}@page:first{margin-top:0}
+@media print{html{scroll-behavior:auto}body{background:#fff;font-size:11.5pt;line-height:1.45}.dentro{width:100%;padding-left:16mm;padding-right:16mm}.hero{background:var(--deep)}.hero .dentro{grid-template-columns:minmax(0,1fr) 190px;padding-top:12mm;padding-bottom:15mm}.bloco{width:190px;margin:0}.numero{font-size:100px}.frase{font-size:28px}.placar{margin-top:24px}.folha{padding:9mm 0 0}.toc,.evidence,.technical{display:none!important}h2{font-size:24pt}h4{font-size:14.5pt}.resumo,.achado .pode{font-size:12.5pt}.parte{padding-top:0;break-before:page}.parte.junto{break-before:auto;padding-top:12mm}.achado,.pessoa li,.primeiros li,.status-banner,.disclaimer{break-inside:avoid}h2,h3,h4,.grupo{break-after:avoid}.achado{padding:12px 0}.grupo{margin-top:20px}.grupo+.achado{margin-top:8px}.recado{margin-top:9px;padding:9px 10px}.recado .texto{margin-top:6px;padding:9px 12px}.rodape{margin-top:26px}}`;
 export function renderProfessionalReport(report,friendly){
-  const when=timeParts(report);
-  const dateLabel=when.day+"/"+when.month+"/"+when.year+" às "+when.hour+":"+when.minute;
-  const host=hostFor(report);
+  const when=timeParts(report),dateLabel=when.day+"/"+when.month+"/"+when.year+" às "+when.hour+":"+when.minute,host=hostFor(report),active=report.mode==="active";
   const modules=Array.isArray(report.modules)?report.modules:[];
-  const completed=modules.filter(m=>m.status==="ok"||m.status==="warning").length;
-  const skipped=modules.filter(m=>m.status==="skipped").length;
-  const error=modules.filter(m=>m.status==="error").length;
-  const considered=modules.length;
-  const incomplete=error>0||friendly.incomplete;
-  const counts={alta:0,media:0,baixa:0,revisar:0,informativo:0};
-  (friendly.items||[]).forEach(x=>{if(Object.hasOwn(counts,x.priority))counts[x.priority]++});
-  const actions=(friendly.items||[]).filter(x=>["alta","media"].includes(x.priority)).slice(0,7);
-  const nav='<nav class="toc" aria-label="Navegação do relatório"><a href="#overview">Visão geral</a><a href="#priorities">Prioridades</a><a href="#findings">Achados</a><a href="#action-plan">Plano de ação</a><a href="#technical">Detalhes técnicos</a></nav>';
-  const metrics=[
-    {n:counts.alta,label:"Pontos prioritários"},
-    {n:(friendly.items||[]).length,label:"Pontos identificados"},
-    {n:completed+"/"+considered,label:"Ferramentas concluídas"},
-    {n:error,label:"Ferramentas com erro"}
-  ].map(x=>'<div class="metric"><strong>'+x.n+'</strong><small>'+x.label+'</small></div>').join("");
-  const flags='<div class="run-summary"><span aria-label="'+completed+' concluídas">'+completed+' concluídas</span><span aria-label="'+skipped+' ignorada(s)">'+skipped+' ignorada(s)</span><span aria-label="'+error+' com erro">'+error+' com erro</span></div>';
-  const actionsHtml=actions.map(x=>'<li><div><strong>'+htmlEscape(x.title)+'</strong><p>'+htmlEscape(x.recommendation)+'</p></div></li>').join("");
-  const tech=modules.map(m=>'<details class="tech-report"><summary>'+htmlEscape(m.tool)+'<span>'+htmlEscape(m.status||"não informado")+'</span></summary><pre>'+htmlEscape(m.excerpt||"Sem saída textual disponível.")+'</pre></details>').join("");
-  const disclaimer=(friendly.caveats||[]).map(x=>'<li>'+htmlEscape(x)+'</li>').join("");
-  const groups=renderFindings(GROUPS,friendly);
-  const statusTitle=error?"Análise parcialmente concluída":incomplete?"Análise com ressalvas":"Análise concluída";
-  const banner=error?"Uma ou mais ferramentas não terminaram. Os achados das ferramentas concluídas continuam disponíveis; o resultado não substitui avaliação manual.":friendly.assessment;
-  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Relatório de Segurança | '+htmlEscape(host)+' | Blindora</title><style>'+printStyles()+'</style></head><body><div class="document">'+
-    '<header class="hero"><div class="brand"><div class="brand-left"><span class="mark" aria-hidden="true">B</span>Blindora</div><div class="brand-right">AUDITORIA DE SEGURANÇA<br>RELATÓRIO EXECUTIVO</div></div>'+
-    '<div class="hero-inner"><div class="eyebrow">RELATÓRIO DE SEGURANÇA</div><h1>Relatório de Segurança</h1><div class="domain">'+htmlEscape(host)+'</div><div class="hero-meta"><span>'+dateLabel+'</span><span>'+(report.mode==="active"?"Modo ativo":"Modo conservador")+'</span><span>'+statusTitle+'</span></div><p class="hero-summary">Análise automatizada com resultados explicados em português e evidências técnicas disponíveis para consulta.</p></div></header>'+
-    '<main class="content">'+nav+
-    '<section class="block" id="overview"><div class="kicker">01 / PANORAMA</div><h2>Visão geral</h2><div class="callout status-banner '+(incomplete?"incomplete":"")+'"><h3>'+statusTitle+'</h3><p>'+htmlEscape(banner)+'</p></div><div class="metric-grid">'+metrics+'</div>'+flags+'</section>'+
-    '<section class="block" id="priorities"><div class="kicker">02 / ATENÇÃO PRIMEIRO</div><h2>Prioridades</h2><p class="tech-note">A classificação indica ordem sugerida de revisão, não comprova exploração ou comprometimento.</p><div class="metric-grid"><div class="metric"><strong>'+counts.alta+'</strong><small>Alta prioridade</small></div><div class="metric"><strong>'+counts.media+'</strong><small>Média prioridade</small></div><div class="metric"><strong>'+counts.revisar+'</strong><small>A confirmar</small></div><div class="metric"><strong>'+counts.baixa+'</strong><small>Baixa prioridade</small></div></div></section>'+
-    '<section class="block" id="findings"><div class="kicker">03 / EXPLICAÇÕES</div><h2>Achados explicados</h2><p class="tech-note">Cada item explica o significado, o possível impacto e uma ação recomendada. Pontos não confirmados aparecem recolhidos.</p>'+ (groups||'<p>Nenhum achado interpretável foi identificado nos dados disponíveis. Isso não comprova ausência de falhas.</p>')+'</section>'+
-    '<section class="block" id="action-plan"><div class="kicker">04 / PRÓXIMAS AÇÕES</div><h2>Plano de correção e próximos passos</h2>'+ (actionsHtml?'<ol class="action-plan">'+actionsHtml+'</ol>':'<p>Sem correções automáticas recomendadas. Revise as evidências antes de tomar decisões.</p>')+
-    '<div class="disclaimer"><strong>Sobre este resultado</strong><ul>'+disclaimer+'</ul></div></section>'+
-    '<section class="block technical" id="technical"><div class="kicker">05 / REGISTROS ORIGINAIS</div><h2>Detalhes técnicos</h2><p class="tech-note">Os registros completos ficam ocultos por padrão. Eles podem incluir parâmetros de URL e dados de teste; compartilhe o arquivo apenas com pessoas autorizadas.</p>'+tech+'</section>'+
-    '<footer class="footer"><span>Blindora · Relatório gerado automaticamente, sem serviços pagos</span><span>Alvo: '+htmlEscape(host)+' · '+dateLabel+'</span></footer>'+
-    '</main></div></body></html>';
+  const completed=modules.filter(m=>DONE.includes(m.status)).length,skipped=modules.filter(m=>m.status==="skipped").length,error=modules.filter(m=>m.status==="error").length;
+  const failed=report.status==="failed"||!completed&&!(friendly.items||[]).length,incomplete=error>0||friendly.incomplete;
+  const all=problems(friendly),open=all.filter(x=>x.rank<4),info=all.filter(x=>x.rank===4);
+  const statusTitle=failed?"A auditoria não terminou":error?"Parte da auditoria não rodou":incomplete?"Auditoria concluída, com limites":"Auditoria concluída";
+  const banner=failed?"Não dá para dizer como está o site com este resultado. Faça uma nova auditoria.":error?"O que não rodou não conta como aprovado. Os pontos abaixo vieram das conferências que terminaram.":incomplete?"Alguma conferência não se aplicava ou trouxe só parte do resultado. O que falta não conta como aprovado.":"Todas as conferências previstas rodaram.";
+  const noun=open.every(x=>x.own)?["proteção","proteções"]:["ponto","pontos"];
+  const score=open.length?'<div class="placar"><span class="numero">'+open.length+'</span><p class="frase">'+noun[open.length===1?0:1]+' <em>fora do lugar</em></p></div>':'<div class="placar"><p class="frase">'+(failed?"Auditoria <em>incompleta</em>":"Nenhum ponto <em>encontrado</em>")+'</p></div>';
+  const first=open.filter(x=>x.rank===0).length;
+  const summary=!open.length?(failed?"A conferência falhou antes de trazer um resultado.":"As conferências que rodaram não apontaram nada para corrigir. Nenhuma auditoria encontra tudo, então repita de tempos em tempos."):
+    (first?(first===open.length?"Vale corrigir "+(first===1?"este ponto":"estes pontos")+" primeiro.":plural(first,"ponto merece","pontos merecem")+" atenção primeiro. O resto pode ser resolvido com calma."):"Nada aqui parece urgente. Resolva com calma, começando pelo primeiro da lista.")+" São alertas automáticos: eles não significam que alguém invadiu o site.";
+  const count=(ranks,label,cls)=>{const n=open.filter(x=>ranks.includes(x.rank)).length;return n?'<li class="'+cls+'"><b>'+n+'</b>'+label+'</li>':""};
+  const top=open.slice(0,3);
+  let label="",list="";for(const x of all){if(RANKS[x.rank]!==label){label=RANKS[x.rank];list+='<h3 class="grupo '+WEIGHT[x.rank]+'">'+label+'</h3>'}list+=finding(x,host)}
+  const names=(friendly.discoveredSubdomains||[]).slice(0,20),pages=(friendly.discoveredEndpoints||[]).slice(0,100);
+  const tech=modules.map(m=>'<details class="tech-report"><summary>'+htmlEscape(TOOL[m.tool]?TOOL[m.tool]+" ("+m.tool+")":m.tool)+'<span>'+htmlEscape(STATUS[m.status]||m.status||"não informado")+'</span></summary><pre>'+htmlEscape(m.excerpt||"Sem saída textual disponível.")+'</pre></details>').join("");
+  const found=(names.length?'<details class="tech-report"><summary>Endereços ligados ao site<span>'+names.length+'</span></summary><p>Foram encontrados, mas não auditados.</p><pre>'+names.map(htmlEscape).join("\n")+'</pre></details>':"")+(pages.length?'<details class="tech-report"><summary>Páginas encontradas<span>'+pages.length+'</span></summary><pre>'+pages.map(p=>htmlEscape(p.url+(p.status?"  "+p.status:""))).join("\n")+'</pre></details>':"");
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Relatório de Segurança | '+htmlEscape(host)+' | Blindora</title><style>'+CSS+'</style></head><body>'+
+    '<header class="hero"><div class="dentro"><div class="marca"><strong>Blindora</strong><span>'+dateLabel+'</span></div><div><h1>Relatório de Segurança</h1><p class="site">'+htmlEscape(host)+'</p>'+score+'</div>'+block(open,modules)+'</div></header>'+
+    '<main class="folha"><div class="dentro">'+
+    '<nav class="toc" aria-label="Partes do relatório"><a href="#overview">Visão geral</a>'+(all.length?'<a href="#findings">Prioridades</a>':"")+(open.length?'<a href="#action-plan">Plano de ação</a>':"")+'<a href="#technical">Detalhes técnicos</a></nav>'+
+    '<section id="overview"><h2>Visão geral</h2><p class="resumo">'+summary+'</p>'+
+      (open.length?'<ul class="contagem">'+count([0],"Corrija primeiro","alta")+count([1,2],"Resolva quando puder","media")+count([3],"Precisa de confirmação","revisar")+'</ul><div class="primeiros"><h3>Comece por aqui</h3><ol>'+top.map(x=>'<li class="'+WEIGHT[x.rank]+'"><strong>'+htmlEscape(x.title)+'</strong><span>'+htmlEscape(x.help.who)+' resolve</span></li>').join("")+'</ol></div>':"")+
+      '<div class="status-banner '+(incomplete||failed?"incomplete":"")+'"><strong>'+statusTitle+'</strong><p>'+banner+'</p><p>'+(active?"Com testes ativos: além de observar, tentou falhas conhecidas de forma controlada.":"Só observou: não tentou invadir nem mudou nada no site.")+' Conferências: '+completed+' concluída'+(completed===1?"":"s")+(skipped?", "+skipped+" ignorada"+(skipped===1?"":"s"):"")+(error?", "+error+" com erro":"")+'.</p></div></section>'+
+    (all.length?'<section class="parte" id="findings"><h2>Prioridades</h2><p>O que pode acontecer em cada ponto, quem resolve e a mensagem pronta para mandar.</p>'+list+'</section>':"")+
+    (open.length?'<section class="parte" id="action-plan"><h2>Plano de ação</h2><p>Separado por quem resolve. Entregue a cada pessoa a parte dela.</p>'+plan(open)+'</section>':"")+
+    '<section class="parte junto disclaimer"><h3>Sobre este resultado</h3><ul class="notas">'+(friendly.caveats||[]).map(x=>'<li>'+htmlEscape(x)+'</li>').join("")+'</ul></section>'+
+    '<section class="parte technical" id="technical"><h2>Detalhes técnicos</h2><p>Registro original de cada ferramenta, para quem vai corrigir. Mostre só a pessoas autorizadas.</p>'+tech+found+'</section>'+
+    '<footer class="rodape"><span>Blindora · blindora.artisys.dev</span><span>'+htmlEscape(host)+' · '+dateLabel+'</span></footer></div></main></body></html>';
 }

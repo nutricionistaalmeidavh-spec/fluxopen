@@ -81,7 +81,7 @@ test("cota do plano, executor fora do ar e prova de domínio vencida",async t=>{
  const start=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);
  const down=globalThis.fetch;globalThis.fetch=async()=>new Response("{}",{status:500});
  assert.equal((await start()).status,502);globalThis.fetch=down;
- assert.equal((await api(env,"plan","GET",undefined,a)).j.usage.scansThisMonth,0);
+ assert.equal((await api(env,"plan","GET",undefined,a)).j.usage.quickThisMonth,0);
  const orders=executor(t,env);
  assert.equal((await start()).status,201);assert.equal((await deliver(env,orders[0])).status,200);
  assert.equal((await start()).status,402);
@@ -102,6 +102,73 @@ test("agendamento respeita plano, não acumula e auditoria sem resposta expira",
  await env.DB.prepare("UPDATE executor_tokens SET expires=1").bind().run();await cron();
  assert.equal((await api(env,`projects/${pid}/scans`,"GET",undefined,a)).j.scans[0].status,"failed");
  assert.equal((await deliver(env,orders[0])).status,401);
+});
+test("falhas conhecidas na auditoria automática exigem pedido e liberação",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ const set=(x={})=>api(env,`projects/${pid}/schedule`,"POST",{assetId:asset.id,frequency:"weekly",authorized:true,...x},a);
+ const status=s=>env.DB.prepare("UPDATE saas_site_declarations SET active_status=?").bind(s).run();
+ const cron=async()=>{await env.DB.prepare("UPDATE saas_scan_schedules SET next_run=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ const row=async()=>(await api(env,`projects/${pid}/scans`,"GET",undefined,a)).j.schedules[0];
+ assert.equal((await set({known:true})).status,403);
+ await status("approved");
+ // Approval alone never turns a recurring audit into an active one.
+ assert.equal((await set()).status,200);await cron();assert.equal(orders[0].mode,"passive");await deliver(env,orders[0]);
+ assert.equal((await set({known:true})).status,200);assert.equal((await row()).known,1);
+ await cron();assert.equal(orders[1].mode,"active");assert.ok(orders[1].tools.includes("nuclei"));
+ for(const x of ["zap-ativo","ffuf","feroxbuster"])assert.ok(!orders[1].tools.includes(x),x);
+ assert.equal((await deliver(env,orders[1])).status,200);
+ // The full one happens once a week; the others are quick and say nothing.
+ await cron();assert.equal(orders[2].mode,"passive");assert.equal((await row()).last_error,null);await deliver(env,orders[2]);
+ const older=()=>env.DB.prepare("UPDATE saas_scans SET created=created-7*86400").bind().run();
+ await older();await status("none");await cron();assert.equal(orders[3].mode,"passive");assert.match((await row()).last_error,/^Falhas conhecidas/);
+ await deliver(env,orders[3]);
+ await set({frequency:"off"});assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM saas_schedule_known").bind().first()).n,0);
+});
+test("planos: automática fora da cota, cota de completas, limite diário de sites e teto separado",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ const {PLANS}=await import("../cloudflare/saas-plans.mjs");
+ const plan=p=>env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,?,1) ON CONFLICT(workspace_id) DO UPDATE SET plan=excluded.plan").bind(a.workspace,p).run();
+ const usage=async()=>(await api(env,"plan","GET",undefined,a)).j.usage;
+ const start=(x={})=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true,confirmActive:true,...x},a);
+ const cron=async()=>{await env.DB.prepare("UPDATE saas_scan_schedules SET next_run=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ await plan("pro");await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ await api(env,`projects/${pid}/schedule`,"POST",{assetId:asset.id,frequency:"weekly",authorized:true},a);
+ await cron();await deliver(env,orders.at(-1));assert.equal((await usage()).quickThisMonth,0);
+ // The customer cannot mark a manual audit as automatic to escape the quota.
+ assert.equal((await start({scheduled:true})).status,201);await deliver(env,orders.at(-1));assert.equal((await usage()).quickThisMonth,1);
+ const fill=async(mode,n)=>{for(let i=0;i<n;i++)await env.DB.prepare("INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) SELECT workspace_id,project_id,?,asset_id,url,tools,?,'completed',created_by,created,updated FROM saas_scans LIMIT 1").bind(mode+i,mode).run()};
+ await fill("passive",PLANS.pro.quickPerMonth-1);assert.match((await start()).j.detail,/auditorias rápidas/);
+ let n=orders.length;await cron();assert.equal(orders.length,n+1);await deliver(env,orders.at(-1));
+ assert.equal((await start({mode:"active"})).status,201);assert.ok(!orders.at(-1).tools.includes("feroxbuster"));await deliver(env,orders.at(-1));
+ await fill("active",PLANS.pro.fullPerMonth-1);assert.match((await start({mode:"active"})).j.detail,/auditorias completas/);
+ // Agency: five sites a day, and the sixth has to be weekly.
+ await plan("agency");
+ const daily=async(i,frequency="daily")=>{const x=(await api(env,`projects/${pid}/assets`,"POST",{kind:"web",environment:"production",locator:`https://s${i}.empresa-teste.com.br/`},a)).j;return api(env,`projects/${pid}/schedule`,"POST",{assetId:x.id,frequency,authorized:true},a)};
+ for(let i=0;i<PLANS.agency.dailySites;i++)assert.equal((await daily(i)).status,200);
+ assert.match((await daily(9)).j.detail,/até 5 sites/);assert.equal((await daily(10,"weekly")).status,200);
+ await env.DB.prepare("DELETE FROM saas_scan_schedules WHERE asset_id<>?").bind(asset.id).run();
+ // The free ceiling never blocks who pays, and a refused turn is tried again soon.
+ env.SAAS_DAILY_FREE_LIMIT="0";assert.equal((await start()).status,201);await deliver(env,orders.at(-1));
+ env.SAAS_DAILY_SCAN_LIMIT="1";await cron();
+ const next=(await env.DB.prepare("SELECT next_run,last_error FROM saas_scan_schedules").bind().first()),now=Date.now()/1000;
+ assert.ok(next.next_run>now&&next.next_run<now+700);assert.equal(next.last_error,null);
+ const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://gratis.example.org/"});
+ const free=()=>api(env,`projects/${B.pid}/scans`,"POST",{assetId:B.asset.id,mode:"passive",authorized:true},b);
+ assert.equal((await free()).status,429);env.SAAS_DAILY_FREE_LIMIT="1";assert.equal((await free()).status,201);
+});
+test("auditoria ativa completa cabe no relatório e traz os achados novos em português",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ assert.equal((await api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"active",authorized:true,confirmActive:true},a)).status,201);
+ const o=orders[0];assert.ok(o.tools.length>10&&o.tools.includes("zap-ativo"));
+ const findings=[["email","dmarc-ausente","medium",""],["zap-ativo","40018","high",o.url+"item?id=1"],["subdominios","subdominio-abandonado","high","https://velho.loja.empresa-teste.com.br/"],["versoes","sem-suporte-php","medium",o.url]].map(([tool,rule_id,severity,url])=>({tool,rule_id,severity,url,title:"PHP 7.4 não recebe mais correções",description:"d"}));
+ assert.equal((await deliver(env,o,report(o,{findings}))).status,200);
+ assert.equal((await api(env,`projects/${pid}/findings`,"GET",undefined,a)).j.length,4);
+ const html=(await api(env,`projects/${pid}/scans/${o.id}.html`,"GET",undefined,a)).j;
+ for(const x of ["DMARC","SQL injection","Subdomínio aponta","PHP 7.4 não recebe"])assert.ok(html.includes(x),x);
+ assert.ok(!html.includes("Alerta técnico para validação"));
 });
 test("painel administrativo usa o executor privado e recusa sqlmap",async t=>{
  const env=fixture(),orders=executor(t,env),l=await call(env,"/api/login","POST",{password:env.ADMIN_PASSWORD}),s={cookie:l.cookie,csrf:l.j.csrf};
@@ -220,8 +287,8 @@ test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
  const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
  for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
 });
-const nextWeek=env=>env.DB.prepare("UPDATE saas_scans SET created=created-7*86400-1").bind().run();
-test("1 auditoria grátis por semana, por conta e por site, e DNS conferido em toda auditoria",async t=>{
+const nextMonth=env=>env.DB.prepare("UPDATE saas_scans SET created=created-30*86400-1").bind().run();
+test("1 auditoria grátis por mês, por conta e por site, e DNS conferido em toda auditoria",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),A=await site(env,a);
  const start=(s,x)=>api(env,`projects/${x.pid}/scans`,"POST",{assetId:x.asset.id,mode:"passive",authorized:true},s);
  const txt=env.SAAS_RESOLVE_TXT;env.SAAS_RESOLVE_TXT=async()=>[];
@@ -231,7 +298,7 @@ test("1 auditoria grátis por semana, por conta e por site, e DNS conferido em t
  const no=await start(a,A);assert.equal(no.status,402);assert.match(no.j.detail,/próxima libera em \d\d\/\d\d\/\d{4}/);
  const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://loja.example.org/outra"});assert.equal((await start(b,B)).status,402);
  const c=await account(env,"c@e.com"),C=await site(env,c,{url:"https://outraloja.example.org/"});assert.equal((await start(c,C)).status,201);
- await nextWeek(env);env.SAAS_RESOLVE_TXT=async()=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
+ await nextMonth(env);env.SAAS_RESOLVE_TXT=async()=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
  assert.equal((await start(a,A)).status,201);
 });
 test("autorização: declaração registrada, testes ativos só com liberação e documento do prestador",async t=>{
@@ -268,7 +335,7 @@ test("autorização: declaração registrada, testes ativos só com liberação 
 test("denúncia e bloqueio de site e de conta",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
  const start=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);
- assert.equal((await start()).status,201);await deliver(env,orders[0]);await nextWeek(env);
+ assert.equal((await start()).status,201);await deliver(env,orders[0]);await nextMonth(env);
  const report=(x,o=O)=>worker.fetch(new Request(O+"/denuncia",{method:"POST",headers:{origin:o,"content-type":"application/x-www-form-urlencoded","cf-connecting-ip":"1.2.3.4"},body:new URLSearchParams({site:"https://empresa-teste.com.br/x",contato:"dono@site.com",mensagem:"Testaram meu site sem permissão <script>",...x})}),env);
  const form=await worker.fetch(new Request(O+"/denuncia"),env);assert.equal(form.status,200);assert.equal(form.headers.get("referrer-policy"),"same-origin");
  assert.equal((await report({},"https://mal.example")).status,403);
@@ -288,7 +355,7 @@ test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo end
  const S="https://seguranca.empresa-teste.com.br",env=fixture({SITE_ORIGIN:S,SAAS_GH_CALLBACK_URL:O+"/saas"}),orders=executor(t,env);
  const at=(base,path,o={})=>worker.fetch(new Request(base+path,{redirect:"manual",...o}),env);
  const home=await at(S,"/"),html=await home.text();assert.equal(home.status,200);assert.ok(html.includes("Criar conta grátis")&&html.includes('rel="canonical" href="'+S+'/"'));
- assert.ok(html.includes("<small>1 auditoria grátis por semana, sem cartão.</small>"));assert.ok(!html.includes("${"),"a página não pode mostrar código do template");
+ assert.ok(html.includes("<small>1 auditoria grátis por mês, sem cartão.</small>"));assert.ok(!html.includes("${"),"a página não pode mostrar código do template");
  assert.ok(html.includes('href="/saas#plano-pro"')&&html.includes('href="/saas#plano-agency"'),"o plano escolhido segue até o cadastro");
  assert.ok(!(await (await at(O,"/")).text()).includes("Criar conta grátis"));
  for(const [p,m] of [["/","GET"],["/api/login","POST"],["/saas?x=1","GET"]]){const r=await at(S.replace("https:","http:"),p,{method:m});assert.equal(r.status,301);assert.equal(r.headers.get("location"),S+p)}
@@ -327,6 +394,18 @@ test("painel: fonte própria liberada, guia igual ao relatório e nenhum id repe
  const guide=guideData();assert.deepEqual(Object.keys(guide).sort(),Object.keys(KNOWLEDGE).sort());for(const k of PLATES)assert.ok(guide[k].message.includes("{site}"));for(const k in guide)assert.equal(guide[k].priority,KNOWLEDGE[k].priority);
  const ids=[...SAAS_HTML.split("<script>")[0].matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  assert.equal(SAAS_HTML.split('<a href="/">Painel administrativo</a>').length,2);
+});
+test("achados: todo alerta chega ao dono em português, sem sigla nem título da ferramenta",async()=>{
+ const {guideData,SUBJECTS,subjectOf}=await import("../cloudflare/panel-guide.mjs");
+ const say=(tool,rule_id,title)=>subjectOf({tool,rule_id,title},SUBJECTS).title;
+ for(const [args,title] of [
+  [["zap","10020","Missing Anti-clickjacking Header"],/dentro de outro/],[["zap","10011","Cookie Without Secure Flag"],/identificação do visitante/],
+  [["zap","10021","X-Content-Type-Options Header Missing"],/instrução de proteção/],[["zap","10036","Server Leaks Version Information"],/detalhes de como foi feito/],
+  [["zap","10055","CSP: Wildcard Directive"],/regra que limita/],[["zap","10003","Vulnerable JS Library"],/falha conhecida/],[["zap","10098","Cross-Domain Misconfiguration"],/Outros sites/],
+  [["testssl","cert_expirationStatus","cert_expirationStatus"],/certificado/],[["testssl","SWEET32","SWEET32"],/conexão segura/],
+  [["nuclei","CVE-2024-1234","WordPress plugin XSS"],/falha conhecida/],[["nuclei","git-config","Git Configuration - Detect"],/arquivo ou página interna/],[["nuclei","grafana-default-login","Grafana Default Login"],/senha de fábrica/],
+  [["testssl","heartbleed","heartbleed"],/falha conhecida/],[["zap","10062","PII Disclosure"],/arquivo ou página interna/],[["nuclei","generic-tokens","Generic Tokens Leak"],/arquivo ou página interna/],[["nuclei","missing-x","Some Misconfiguration"],/ponto técnico/],[["gitleaks","aws-key","AWS key"],/senha ou chave/],[["outra","x","Something new"],/ponto técnico/]])assert.match(say(...args),title,args.join(" "));
+ for(const t of [...SUBJECTS,...Object.values(guideData())]){assert.ok(t.title&&t.plain);assert.doesNotMatch(t.title+" "+t.plain,/\b(?:CSP|HSTS|TLS|SRI|CSRF|COEP|CORS|XSS|DNS|HTTPS?|header|cookie|cache|scanner)\b/i,t.title)}
 });
 test("one password rule: ten characters and nothing that is easy to guess",async()=>{
  const {weakPassword}=await import("../cloudflare/password.mjs");

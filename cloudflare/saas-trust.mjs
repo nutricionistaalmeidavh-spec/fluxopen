@@ -31,6 +31,7 @@ export async function hostBlocked(env,host){
  const parts=host.split("."),names=parts.slice(0,-1).map((_,i)=>parts.slice(i).join("."));
  return !!await q(env,"SELECT value FROM abuse_blocks WHERE kind='host' AND value IN ("+names.map(()=>"?").join(",")+") LIMIT 1",...names).first();
 }
+export const activeApproved=async(env,w,pid,asset)=>(await declaration(env,w,pid,asset))?.active_status==="approved";
 /** Runs before every customer audit, manual or scheduled. Returns the declaration that supports it. */
 export async function requireTrust(env,user,pid,asset,url,mode){
  if(await accountBlocked(env,user.workspace_id))fail(403,"Esta conta está suspensa. Fale com o atendimento");

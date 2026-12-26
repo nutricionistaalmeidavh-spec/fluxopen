@@ -47,6 +47,7 @@ scan_image = (modal.Image.from_registry("ghcr.io/zaproxy/zaproxy:stable", setup_
         "git clone -q --depth 1 https://github.com/projectdiscovery/nuclei-templates.git /opt/nuclei-templates && rm -rf /opt/nuclei-templates/.git",
         "mkdir -p /zap/wrk && chmod 777 /zap/wrk",
     )
+    .run_commands("python3 -m pip install --break-system-packages dnspython==2.8.0 tldextract==5.3.0")
     .env({"IS_CONTAINERIZED": "true"})
     .add_local_dir("scanner", "/root/scanner", ignore=["__pycache__"])
     .add_local_file("security.py", "/root/security.py")
@@ -91,7 +92,7 @@ def deliver(order, report, attempts=5):
         time.sleep(5 * 2 ** attempt)
     return False
 
-@app.function(image=scan_image, cpu=2, memory=4096, timeout=2700, max_containers=3, retries=0,
+@app.function(image=scan_image, cpu=2, memory=4096, timeout=480, max_containers=3, retries=0,
               single_use_containers=True, restrict_modal_access=True)
 def run_audit(order):
     from scanner.runner import ROOT, audit
@@ -101,8 +102,12 @@ def run_audit(order):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MODAL_")}
     env["PATH"] = "/usr/local/bin:/zap:" + env.get("PATH", "")
     env["HOME"] = "/root"
+    # Two ZAPs run together; by default each one reserves memory according to the whole host.
+    settings = Path("/root/.ZAP")
+    settings.mkdir(exist_ok=True)
+    (settings / ".ZAP_JVM.properties").write_text("-Xmx1g\n")
     try:
-        report = audit(order, WORK, native=True, env=env)
+        report = audit(order, WORK, native=True, env=env, together=True)
     except Exception as exc:  # The panel must always receive an outcome.
         report = {"id": order["id"], "url": order["url"], "mode": order["mode"], "started": int(time.time()),
                   "ended": int(time.time()), "status": "failed", "modules": [], "findings": [],
