@@ -1,17 +1,16 @@
 import {STATEMENT} from "./saas-trust.mjs";
-import {guideData,PLATES} from "./panel-guide.mjs";
+import {guideData,PLATES,ICONS} from "./panel-guide.mjs";
 import {PANEL_CSS} from "./panel-style.mjs";
 const json=x=>JSON.stringify(x).replace(/</g,"\\u003c");
-// One plate, drawn once and moved by CSS: steel (.a), out of place (.l) and waiting for the next audit (.e).
-const TOP="M30 61.75L124 13.25Q140 5 156 13.25L250 61.75Q266 70 250 78.25L156 126.75Q140 135 124 126.75L30 78.25Q14 70 30 61.75Z",SIDE="M22 70H258V84Q257 88 250 92.25L156 140.75Q140 149 124 140.75L30 92.25Q23 88 22 84Z";
-const plate=i=>`<div class="placa" data-i="${i}" style="--y:${i*30}px;--d:${(5-i)*70}ms"><svg width="280" height="170" viewBox="0 0 280 170"><path class="s" d="${TOP}" fill="#080b0e" transform="translate(0 30)"/><path d="${SIDE}" fill="url(#sA)"/><path class="t" d="${TOP}" fill="url(#tA)"/><g class="l"><path d="${SIDE}" fill="url(#sB)"/><path class="t" d="${TOP}" fill="url(#tB)"/></g><path class="e" d="${TOP}" fill="url(#tC)"/><g pointer-events="none"><path d="M29 79L124 127.5Q140 135.5 156 127.5L251 79" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.6"/><path d="M62 66.5L128 32.5Q140 26.5 152 32.5L218 66.5Q225 70 218 73.5L152 107.5Q140 113.5 128 107.5L62 73.5Q55 70 62 66.5Z" fill="#12161a" fill-opacity=".07" stroke="#12161a" stroke-opacity=".28" stroke-width="1.5"/><g fill="#12161a" fill-opacity=".5"><ellipse cx="42" cy="70" rx="5" ry="2.7"/><ellipse cx="238" cy="70" rx="5" ry="2.7"/><ellipse cx="140" cy="19" rx="5" ry="2.7"/><ellipse cx="140" cy="121" rx="5" ry="2.7"/></g></g></svg></div>`;
-const fade=(id,to,stops)=>`<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="${to}">${stops.map(([o,c])=>`<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`;
-const PAINT=fade("tA",1,[[0,"#fff"],[.5,"#e1e8f0"],[1,"#a9b9c9"]])+fade("sA",0,[[0,"#4b5a69"],[.49,"#6f8093"],[.51,"#96a7b8"],[1,"#596979"]])+fade("tB",1,[[0,"#ffc08f"],[.45,"#ff8a45"],[1,"#ec5f12"]])+fade("sB",0,[[0,"#7d2b00"],[.49,"#a83c03"],[.51,"#cf4f0a"],[1,"#8d3200"]])+fade("tC",1,[[0,"#fff3c9"],[.5,"#f6d77c"],[1,"#d9ab35"]]);
-export const SAAS_HTML = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#2b333c"><title>Blindora</title>
+// One plate, drawn once and moved by CSS: top (.t), edge (.l), icon (.i) and the alert pin (.p) of a problem.
+const TOP="M30 61.75L124 13.25Q140 5 156 13.25L250 61.75Q266 70 250 78.25L156 126.75Q140 135 124 126.75L30 78.25Q14 70 30 61.75Z",SIDE="M22 70H258V77Q257 81 250 85.25L156 133.75Q140 142 124 133.75L30 85.25Q23 81 22 77Z";
+const plate=i=>`<div class="placa" data-i="${i}" style="--y:${i*40}px;--d:${(5-i)*80}ms"><svg width="280" height="170" viewBox="0 0 280 170"><path class="l" d="${SIDE}"/><path class="t" d="${TOP}"/><g pointer-events="none"><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="${ICONS[PLATES[i]]}"/><ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/></g></svg></div>`;
+const reveal=(text,from=0)=>text.split(" ").map((w,i)=>`<span class="w"><span style="--i:${from+i}">${w}</span></span>`).join(" ");
+export const SAAS_HTML = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1c2127"><title>Blindora</title>
 <style>${PANEL_CSS}</style>
-<body data-tela="entrar" data-hero="sim"><svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>${PAINT}</defs></svg>
+<body data-tela="entrar" data-hero="sim">
 <header id="hero"><div id="marca"><strong><a href="#inicio">Blindora</a></strong><div id="projeto"><span id="projectTitle"></span><select id="projectPick" class="hide" aria-label="Projeto aberto"></select></div></div>
-<div id="placar"><span id="numero"></span><h1 id="frase">Veja o que falta no seu site e como corrigir</h1></div>
+<div id="placar"><span id="numero"></span><h1 id="frase">${reveal("Saiba o que corrigir no seu site")} <em>${reveal("antes que alguém se aproveite",7)}</em></h1></div>
 <div id="bloco" aria-hidden="true">${[5,4,3,2,1,0].map(plate).join("")}<svg id="luz" width="340" height="190" viewBox="-30 -10 340 190"><path d="M-22 70L140 -14L302 70L140 154Z" fill="#a9c7e8" fill-opacity=".2" stroke="#e3f0ff" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
 <nav id="dock" class="hide" aria-label="Menu principal"><a href="#inicio">Início</a><a href="#avisos">Avisos <span id="avisosN"></span></a><a href="#auditar" class="auditar">Auditar</a><a href="#ajuda">Ajuda</a><a href="#mais">Mais</a></nav></header>
 <main id="folha"><p id="message" role="status" aria-live="polite"></p>
@@ -40,7 +39,7 @@ export const SAAS_HTML = `<!doctype html><html lang="pt-BR"><meta charset="utf-8
 <footer id="rodape"><a href="/">Painel administrativo</a><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a><a href="/denuncia">Denunciar uso indevido</a></footer></main>
 <script>
 const $=x=>document.getElementById(x);let csrf="",adminCsrf="",pid="",role="",members=[],incidentData=[],state={projects:[],assets:[],findings:[],reports:[],scans:[],schedules:[],bills:[]};
-const GUIDE=${json(guideData())},PLATES=${json(PLATES)};
+const GUIDE=${json(guideData())},PLATES=${json(PLATES)},ICONS=${json(ICONS)};
 const oauthQuery=new URLSearchParams(location.search);
 if(oauthQuery.has("state"))history.replaceState(null,"",location.pathname);
 const githubControls=document.createElement("div"),githubChoices=document.createElement("ul");
@@ -287,18 +286,25 @@ function paintBlock(all){
  if(slots.length!==6||open.slice(0,6).some(k=>!slots.includes(k))){const keys=[...new Set([...open.slice(0,6),...PLATES])].slice(0,6);slots=[];order.forEach((pos,i)=>{slots[pos]=keys[i]})}
  const view=document.body.dataset.tela;
  document.querySelectorAll(".placa").forEach(n=>{const i=Number(n.dataset.i),key=slots[i],s=plate(key,all),me=view==="problema"&&key===focusKey,out=s==="fora"||s==="aceita"?me?74:58:0;
-  n.className="placa "+s+(view==="problema"&&slots.includes(focusKey)&&!me?" apagada":"");n.style.setProperty("--x",out*dir[i]+"px");n.style.setProperty("--y",i*30+out*.516+"px")});
+  n.className="placa "+s+(view==="problema"&&slots.includes(focusKey)&&!me?" apagada":me?" eu":"");n.style.setProperty("--x",out*dir[i]+"px");n.style.setProperty("--y",i*40+out*.516+"px");n.style.setProperty("--pin",["var(--red)","#9a5300"][all.find(g=>g.key===key)?.rank]||"#56687b");n.querySelector(".i").setAttribute("d",ICONS[key]||ICONS.other)});
  $("bloco").classList.toggle("auditando",state.scans.some(live));
 }
-const line=(href,title,note)=>{const a=el("a",undefined,"linha");a.href=href;a.append(el("span",title),el("span",note));return a};
+const WEIGHT=["alta","media","baixa","revisar","info"];
+const line=(href,title,note,rank)=>{const a=el("a",undefined,"linha "+(WEIGHT[rank]||""));a.href=href;a.append(el("span",title),el("span",note));return a};
 const wide=(href,title,note)=>{const a=el("a",undefined,"linha grande");a.href=href;a.append(el("strong",title),el("span",note));return a};
 const act=(href,label,cls)=>{const a=el("a",label,"botao "+(cls||""));a.href=href;return a};
 const problemHref=x=>"#problema/"+encodeURIComponent(x.key);
+/** The words rise into place, as on the sales page, only when the sentence changes. */
+function headline(text){
+ const box=$("frase");if(box.dataset.text===text)return;box.dataset.text=text;box.replaceChildren();
+ const cut=text.indexOf("fora do lugar"),parts=cut<0?[[text,box]]:[[text.slice(0,cut).trim(),box],[text.slice(cut),el("em")]];let i=0;
+ for(const [words,to] of parts){if(to!==box)box.append(" ",to);words.split(" ").forEach((w,n)=>{const a=el("span",undefined,"w"),b=el("span",w);b.style.setProperty("--i",i++);a.append(b);if(n)to.append(" ");to.append(a)})}
+}
 function paintHome(all){
  const box=$("agora"),open=all.filter(isOpen),web=state.assets.filter(a=>a.kind==="web"),running=state.scans.find(live),last=state.scans.find(s=>s.report_id),seen=state.reports.length||state.findings.length,known=open.every(x=>x.guide);
  let number="",title="";box.replaceChildren();show("quickForm",false);
- const say=(top,head,text)=>{if(top)box.append(el("p",top,"chamada"));box.append(el("h2",head));if(text)box.append(el("p",text))};
- if(!state.ready){title="Abrindo o seu painel";box.append(el("p","Carregando…"))}
+ const say=(top,head,text,rank)=>{if(top)box.append(el("p",top,"chamada "+(WEIGHT[rank]||"")));box.append(el("h2",head));if(text)box.append(el("p",text))};
+ if(!state.ready){title="Abrindo o seu painel";box.append(el("p","Carregando"))}
  else if(!state.assets.length&&!seen){title="Seu site, placa por placa";if(role==="viewer")say("","Nenhum site por aqui ainda","Quando o responsável pela conta adicionar um site, ele aparece nesta tela.");else show("quickForm",true)}
  else{
   if(running){title="Auditoria em andamento";say("","Conferindo placa por placa",hostOf(running.url)+" · leva de 5 a 30 minutos. Pode fechar esta tela: o resultado fica guardado aqui.");box.append(el("p",running.mode==="active"?"Esta auditoria faz testes ativos, com tentativas de ataque controladas.":"Esta auditoria só observa. Não tenta invadir nem muda nada no site."))}
@@ -310,12 +316,12 @@ function paintHome(all){
    if(role!=="viewer")box.append(act(ready?"#auditar":"#sites",!web.length?"Adicionar site":ready?"Fazer a primeira auditoria":code?"Ver meu código":"Confirmar site","hot"))}
   if(open.length&&(seen||running)){number=open.length;title=known?plural(open.length,"proteção fora do lugar","proteções fora do lugar").replace(/^[0-9]+ /,""):open.length===1?"ponto fora do lugar":"pontos fora do lugar";
    const first=open[0],rest=open.slice(1);if(running)box.append(el("h3","Da última auditoria"));
-   say("Comece por esta",first.title,first.guide?.who?(first.guide.who.includes("hospedagem")?"Sua hospedagem resolve.":"Quem fez o site resolve.")+" A mensagem já está pronta.":"Quem cuida do sistema resolve. A mensagem já está pronta.");
+   say("Comece por esta",first.title,first.guide?.who?(first.guide.who.includes("hospedagem")?"Sua hospedagem resolve.":"Quem fez o site resolve.")+" A mensagem já está pronta.":"Quem cuida do sistema resolve. A mensagem já está pronta.",first.rank);
    box.append(act(problemHref(first),"Ver como corrigir","hot"));
    let label="";for(const [i,x] of rest.entries()){
-    if(i===12){const more=rest.slice(12);const b=button("Ver mais "+more.length,()=>{b.replaceWith(...more.map(y=>line(problemHref(y),y.title,RANKS[y.rank])))});box.append(b);break}
+    if(i===12){const more=rest.slice(12);const b=button("Ver mais "+more.length,()=>{b.replaceWith(...more.map(y=>line(problemHref(y),y.title,RANKS[y.rank],y.rank)))});box.append(b);break}
     if(RANKS[x.rank]!==label){label=RANKS[x.rank];box.append(el("h3",label,"grupo"))}
-    box.append(line(problemHref(x),x.title,x.gone?"Não apareceu na última auditoria":x.status==="reviewing"?"Resolvendo":"Não resolvido"))}
+    box.append(line(problemHref(x),x.title,x.gone?"Não apareceu na última auditoria":x.status==="reviewing"?"Resolvendo":"Não resolvido",x.rank))}
   }else if(seen&&!running){const wait=all.some(x=>x.rank<4&&x.status==="resolved_manual"&&!x.gone);number="";title=wait?"Falta confirmar":"Nenhuma placa fora do lugar";
    say("",wait?"Você marcou as correções":"O que conferimos está no lugar",wait?"Faça uma nova auditoria. Se algum problema continuar, ele volta para esta lista.":"Nenhuma auditoria encontra tudo. Repita de tempos em tempos.");if(role!=="viewer"&&web.length)box.append(act("#auditar","Auditar de novo","hot"))}
   if(last?.status==="completed_with_errors"&&!running)box.append(el("p","A última auditoria terminou, mas parte da conferência não rodou. O que falta não conta como aprovado."));
@@ -323,15 +329,17 @@ function paintHome(all){
   if(other.length){const d=el("details");d.append(el("summary","Corrigidos, aceitos e informações ("+other.length+")"),...other.map(x=>line(problemHref(x),x.title,x.rank===4?RANKS[4]:x.status==="accepted_risk"?"Risco aceito":x.gone?"Corrigido e confirmado":"Corrigido, falta confirmar")));box.append(d)}
   if(last){const p=el("p","Última auditoria: "+hostOf(last.url)+", "+when(last.updated)+". "),a=el("a","Baixar relatório completo");a.href="/api/saas/projects/"+pid+"/scans/"+last.id+".html";p.append(a);box.append(p)}
  }
- $("numero").textContent=number>999?"999+":number;$("numero").classList.toggle("longo",number>99);$("frase").textContent=title;
+ $("numero").textContent=number>999?"999+":number;$("numero").classList.toggle("longo",number>99);headline(title);
 }
 function paintProblem(all){
- const x=all.find(g=>g.key===focusKey),box=$("problema");box.replaceChildren();if(!state.loaded){box.append(el("p","Carregando…"));return}
+ const x=all.find(g=>g.key===focusKey),box=$("problema");box.replaceChildren();if(!state.loaded){box.append(el("p","Carregando"));return}
  if(!x){box.append(el("h1","Este problema não está mais na lista"),act("#inicio","Voltar ao início","main"));return}
  const g=x.guide,f=x.items[0],site=hostOf(f.location)||f.location;
- box.append(el("h1",x.title));if(isOpen(x))box.append(el("p",RANKS[x.rank],"chamada"));
- box.append(el("p",g?g.what:f.package?"A versão instalada de "+f.package+(f.installed?" ("+f.installed+")":"")+" tem uma falha conhecida.":"Uma ferramenta apontou este item. Ele precisa ser conferido por quem cuida do sistema."));
- box.append(el("p",g?g.risk:"O alerta, sozinho, não prova que alguém consiga explorar a falha."));
+ const demo=el("div",undefined,"demo"),raw=el("div",undefined,"raw"),plain=el("div",undefined,"plain");
+ raw.append(el("p","A ferramenta diz"),el("code",f.title+(f.title.includes(f.rule_id)?"":" ["+f.rule_id+"]")));plain.append(el("p","A Blindora diz","diz"));
+ if(isOpen(x))plain.append(el("p",RANKS[x.rank],"chamada "+WEIGHT[x.rank]));plain.append(el("h1",x.title));demo.append(raw,plain);box.append(demo);
+ plain.append(el("p",g?g.what:f.package?"A versão instalada de "+f.package+(f.installed?" ("+f.installed+")":"")+" tem uma falha conhecida.":"Uma ferramenta apontou este item. Ele precisa ser conferido por quem cuida do sistema."));
+ plain.append(el("p",g?g.risk:"O alerta, sozinho, não prova que alguém consiga explorar a falha."));
  const uniq=k=>[...new Set(x.items.map(i=>i[k]).filter(Boolean))],fixes=uniq("fixed"),rules=uniq("rule_id");
  const text=g?g.message.replace("{site}",site):f.package&&fixes.length?"Olá! Podem atualizar "+f.package+(f.installed?" da versão "+f.installed:"")+" para "+(fixes.length===1?fixes[0]:"uma versão que inclua estas correções: "+fixes.join("; "))+"? A versão atual tem falha conhecida ("+rules.slice(0,3).join(", ")+(rules.length>3?" e mais "+(rules.length-3):"")+")."
   :"Olá! A auditoria apontou: "+x.title+" ("+f.rule_id+"), em "+f.location+(f.line?", linha "+f.line:"")+". Podem conferir?";
