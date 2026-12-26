@@ -250,6 +250,9 @@ test("Clientes abre com a sessão de dono, sem pedir o login de cliente",async()
     // The owner may also use a customer account: the shortcut stays under "Mais".
     const both=await open("/saas",true);await both.locator("#linkDono").waitFor();await both.locator("#email").fill("ana@example.org");await both.locator("#password").fill("uma-senha-bem-longa-1");await both.locator("#loginForm button").click();await both.locator("#workspace").waitFor();
     await both.locator('#dock a[href="#mais"]').click();await both.locator("#linkAdmin").click();await both.locator("#organizationList").getByText("Padaria").waitFor();
+    // Back from GitHub: the screen says that a step is missing and how to add a repository that is not listed.
+    const asks=await both.evaluate(()=>[1,0].map(n=>{githubControls.replaceChildren();explainGithub(n,"https://github.com/apps/blindora/installations/new");const r=githubControls.textContent;githubControls.replaceChildren();return r}));
+    assert.match(asks[0],/Falta um passo.*Liberar outro repositório/s);assert.match(asks[1],/Falta instalar.*Instalar a Blindora/s);
     const customer=await open("/saas",false);await customer.locator("#loginForm").waitFor();await customer.waitForTimeout(300);assert.equal(await customer.locator("#linkDono").isVisible(),false);
   }finally{await browser.close()}
 });
