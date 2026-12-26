@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
+import worker from "../cloudflare/worker.mjs";
+import {sqliteBinding} from "../ops/local_workspace.mjs";
 import {PANEL_HTML} from "../cloudflare/panel.mjs";
 import {renderFriendlyHtml,buildFriendlyReport} from "../cloudflare/friendly.mjs";
 
@@ -194,5 +196,28 @@ test("painel do dono: mesma base visual, escolha preservada e decisões dos clie
     await page.locator('[data-view="history"]').click();await page.locator("[data-scan]:visible").click();
     await page.getByText("Ver evidências e detalhes técnicos").first().click();await page.locator("#syncDetail").click();await page.waitForTimeout(200);assert.equal(await page.locator("#detailContent details[open]").count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+  }finally{await browser.close()}
+});
+
+test("Clientes abre com a sessão de dono, sem pedir o login de cliente",async()=>{
+  const env={DB:sqliteBinding(":memory:"),SAAS_ENABLED:"1",SAAS_SIGNUP:"1",ADMIN_PASSWORD:"test-admin-password-long"},origin="https://fluxopen.test";
+  const login=await worker.fetch(new Request(origin+"/api/login",{method:"POST",headers:{"content-type":"application/json",origin},body:JSON.stringify({password:env.ADMIN_PASSWORD})}),env),[name,value]=login.headers.get("set-cookie").split(";")[0].split("=");
+  const browser=await chromium.launch({headless:true});
+  try{
+    const open=async(path,owner)=>{const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage();
+      await page.route(origin+"/**",async route=>{const q=route.request(),r=await worker.fetch(new Request(q.url(),{method:q.method(),headers:await q.allHeaders(),body:["GET","HEAD"].includes(q.method())?undefined:q.postDataBuffer()}),env);await route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())})});
+      if(owner)await context.addCookies([{name,value,domain:"fluxopen.test",path:"/",secure:true}]);await page.goto(origin+path);return page};
+    const page=await open("/saas#admin",true);
+    await page.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await page.locator("#login").isVisible(),false);
+    await page.getByText("Criar conta para um cliente").click();await page.locator("#orgName").fill("Padaria");await page.locator("#orgEmail").fill("ana@example.org");await page.locator("#orgPassword").fill("uma-senha-bem-longa-1");await page.locator("#provisionForm button").click();
+    await page.locator("#organizationList").getByText("Padaria").waitFor();await page.locator("#organizationList").getByRole("button",{name:"Plano e cobranças"}).click();
+    assert.notEqual(await page.locator("#planWorkspace").inputValue(),"");assert.equal(await page.locator("#adminPlan").isVisible(),true);
+    assert.equal(await page.locator("#voltaDono").getAttribute("href"),"/");assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const expired=await open("/saas#admin",false);await expired.getByText("Sua sessão de dono terminou").waitFor();assert.equal(await expired.locator("#login").isVisible(),false);assert.equal(await expired.locator("#provision").isVisible(),false);
+    const direct=await open("/saas",true);await direct.getByText("Você entrou como dono").click();await direct.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await direct.locator("#login").isVisible(),false);
+    // The owner may also use a customer account: the shortcut stays under "Mais".
+    const both=await open("/saas",true);await both.locator("#linkDono").waitFor();await both.locator("#email").fill("ana@example.org");await both.locator("#password").fill("uma-senha-bem-longa-1");await both.locator("#loginForm button").click();await both.locator("#workspace").waitFor();
+    await both.locator('#dock a[href="#mais"]').click();await both.locator("#linkAdmin").click();await both.locator("#organizationList").getByText("Padaria").waitFor();
+    const customer=await open("/saas",false);await customer.locator("#loginForm").waitFor();await customer.waitForTimeout(300);assert.equal(await customer.locator("#linkDono").isVisible(),false);
   }finally{await browser.close()}
 });
