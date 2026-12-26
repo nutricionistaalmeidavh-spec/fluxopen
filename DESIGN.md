@@ -19,7 +19,7 @@ O número, a lista do Início e as placas saem da mesma função, `problems()`. 
 
 ## Arquivos
 - `panel-style.mjs`: cores, letras e componentes.
-- `panel-guide.mjs`: título, quem resolve e mensagem pronta de cada proteção.
+- `panel-guide.mjs`: o que o cliente lê em cada achado. `GUIDE` tem texto próprio; `SUBJECTS` explica os outros por assunto, e a última regra pega tudo.
 - `landing-font.mjs`: Bricolage, a mesma letra da página de venda.
 
 ## Regras
@@ -27,7 +27,8 @@ O número, a lista do Início e as placas saem da mesma função, `problems()`. 
 - **Cor:** a mesma da página de venda. Grafite no bloco e no menu, branco na folha, cinza azulado (`--mist`, `--row`) nos quadros. Azul claro (`--sun`) destaca sobre o grafite; azul acinzentado (`--brand`) é a ação sobre o branco. Vermelho e âmbar só em alerta, sempre com texto junto.
 - **Volume:** vem das placas e de sombra longa em folha, mensagem e destaque. Botão é liso, sem relevo nem degradê.
 - **Movimento:** palavra sobe no título, linha entra em sequência, placa encaixa, auditoria varre. Respeita a opção de reduzir movimento.
-- **Problema:** abre com "A ferramenta diz" e "A Blindora diz", como na página de venda.
+- **Problema:** responde, nesta ordem, o que pode acontecer, quem resolve e o que fazer agora. Um botão principal (enviar a mensagem) e um para dizer que já foi corrigido. Outros estados, texto original da ferramenta, termo técnico e "Como corrigir" ficam recolhidos.
+- **Texto de achado:** título sem sigla nem inglês, consequência em até três frases e sem afirmar invasão. A sigla só aparece na mensagem para o técnico e nos detalhes. Alerta novo entra em `SUBJECTS`.
 - **Aviso:** diz o que aconteceu, o que muda para a pessoa e qual botão resolve. Mensagem técnica do servidor é traduzida em `SAY`.
 - **Pergunta antes de apagar ou liberar:** `askUser()`, nunca `confirm()` ou `prompt()`.
 - **Nada some:** função técnica fica em Mais, Área técnica.

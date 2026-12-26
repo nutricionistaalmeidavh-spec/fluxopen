@@ -1,5 +1,5 @@
 import {STATEMENT} from "./saas-trust.mjs";
-import {guideData,PLATES,ICONS} from "./panel-guide.mjs";
+import {guideData,PLATES,ICONS,SUBJECTS,subjectOf} from "./panel-guide.mjs";
 import {PANEL_CSS,BLOCK} from "./panel-style.mjs";
 const json=x=>JSON.stringify(x).replace(/</g,"\\u003c");
 const reveal=(text,from=0)=>text.split(" ").map((w,i)=>`<span class="w"><span style="--i:${from+i}">${w}</span></span>`).join(" ");
@@ -36,7 +36,8 @@ export const SAAS_HTML = `<!doctype html><html lang="pt-BR"><meta charset="utf-8
 <footer id="rodape"><a href="/">Painel administrativo</a><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a><a href="/denuncia">Denunciar uso indevido</a></footer></main>
 <script>
 const $=x=>document.getElementById(x);let csrf="",adminCsrf="",pid="",role="",members=[],incidentData=[],state={projects:[],assets:[],findings:[],reports:[],scans:[],schedules:[],bills:[]};
-const GUIDE=${json(guideData())},PLATES=${json(PLATES)},ICONS=${json(ICONS)};
+const GUIDE=${json(guideData())},PLATES=${json(PLATES)},ICONS=${json(ICONS)},SUBJECTS=${json(SUBJECTS)};
+${subjectOf}
 const oauthQuery=new URLSearchParams(location.search);
 if(oauthQuery.has("state"))history.replaceState(null,"",location.pathname);
 const githubControls=document.createElement("div"),githubChoices=document.createElement("ul");
@@ -228,7 +229,7 @@ async function loadOrganizations(){const rows=await api("admin/organizations","G
 async function loadOverview(){const [d,plan]=await Promise.all([api("overview"),api("plan")]);$("planLabel").textContent="Plano: "+(PLAN[plan.plan]||plan.plan)+" · "+plan.description;list("overviewStats",[["Projetos",d.projects],["Ativos",d.assets],["Incidentes em aberto",d.openIncidents],["Críticos em aberto",d.criticalIncidents],["Achados em aberto",d.openFindings],["Coletores cadastrados ativos",d.agents],["Coletores com envio na última hora",d.recentAgents],["Eventos recebidos em 24h",d.events24h],["Notificações não lidas",d.unread],...d.bySeverity.map(s=>["Incidentes de gravidade "+(LEVEL[s.severity]||s.severity).toLowerCase(),s.count])],(li,r)=>{li.textContent=r[0]+": "+r[1]});$("overviewNote").textContent=d.note;state.overview=d;paint()}
 function renderIncidents(){const p=pid,filter=$("incidentFilter").value;list("incidents",incidentData.filter(i=>filter==="all"||(filter==="unread"?i.unread:i.status===filter)),(li,i)=>{if(i.unread)li.append(el("span","Novo","tag ok"));li.append(level(i.severity),el("strong",i.summary),el("span",i.source+" · "+i.occurrences+" ocorrência(s) · "+(STATE[i.status]||i.status),"meta"));const recommendation=document.createElement("p");recommendation.textContent=i.recommendation;li.append(recommendation,button("Histórico",async()=>{const rows=await api("projects/"+p+"/incidents/"+i.id);if(pid===p)list("incidentHistory",rows,(node,row)=>{node.textContent=new Date(row.created*1000).toLocaleString("pt-BR")+" · "+(STATE[row.status]||row.status)})}));if(role!=="viewer"){if(i.unread)li.append(button("Marcar como lido",async()=>{await api("projects/"+p+"/incidents","PATCH",{id:i.id,action:"read"});await loadIncidents();await loadOverview()}));for(const [status,label] of [["open","Reabrir"],["reviewing","Em revisão"],["closed","Encerrar"]])if(status!==i.status)li.append(button(label,async()=>{await api("projects/"+p+"/incidents","PATCH",{id:i.id,status});await loadIncidents();await loadOverview()}))}})}
 async function loadIncidents(){const p=pid;if(!p)return;const d=await api("projects/"+p+"/incidents");if(p!==pid)return;incidentData=d.incidents;$("incidentUnread").textContent=plural(d.unread,"notificação não lida","notificações não lidas");$("incidentHistory").replaceChildren();renderIncidents();paint()}
-function findingRow(li,f,p){li.append(level(f.severity),el("strong",GUIDE[keyOf(f)]?.title||f.title),...(GUIDE[keyOf(f)]?[el("span",f.title,"meta")]:[]),el("span",(f.package?f.package+(f.installed?" "+f.installed:"")+" · ":"")+f.location+(f.line?", linha "+f.line:"")+" · "+f.rule_id+" · "+f.tool,"meta"));if(f.fixed)li.append(el("span","Correção disponível na versão "+f.fixed,"fix"));li.append(el("span",(STATE[f.status]||f.status)+" · "+f.occurrences+" ocorrência(s)","meta"));if(config.assistant&&role!=="viewer")li.append(button("Explicar com IA",async()=>{location.hash="#ajuda";await ask("Explique este achado e como corrigir: "+f.title.slice(0,150)+" (id "+f.id.slice(0,16)+")")}));const s=document.createElement("select");s.setAttribute("aria-label","Estado do achado");for(const [v,t] of [["open","Aberto"],["reviewing","Em revisão"],["accepted_risk","Risco aceito"],["resolved_manual","Resolvido manualmente"]]){const o=document.createElement("option");o.value=v;o.textContent=t;s.append(o)}s.value=f.status;li.append(s,button("Detalhes",async()=>{const d=await api("projects/"+p+"/findings/"+f.id);msg("Visto em "+d.observations.length+(d.observations.length===1?" análise":" análises")+" · Mudanças de estado: "+d.history.length+" · Responsável: "+(members.find(m=>m.id===d.assignment?.user_id)?.email||"Não atribuído"))}));if(role!=="viewer"){const assignee=document.createElement("select");assignee.setAttribute("aria-label","Responsável");assignee.append(new Option("Manter responsável",""),new Option("Sem responsável","none"));for(const m of members)assignee.append(new Option(m.email,m.id));li.append(assignee,button("Salvar",async()=>{const data={status:s.value};if(assignee.value)data.assigneeId=assignee.value==="none"?null:assignee.value;await api("projects/"+p+"/findings/"+f.id,"PATCH",data);await refresh()}))}}
+function findingRow(li,f,p){li.append(level(f.severity),el("strong",helpFor(f).title),el("span",f.title,"meta"),el("span",(f.package?f.package+(f.installed?" "+f.installed:"")+" · ":"")+f.location+(f.line?", linha "+f.line:"")+" · "+f.rule_id+" · "+f.tool,"meta"));if(f.fixed)li.append(el("span","Correção disponível na versão "+f.fixed,"fix"));li.append(el("span",(STATE[f.status]||f.status)+" · "+f.occurrences+" ocorrência(s)","meta"));if(config.assistant&&role!=="viewer")li.append(button("Explicar com IA",async()=>{location.hash="#ajuda";await ask("Explique este achado e como corrigir: "+f.title.slice(0,150)+" (id "+f.id.slice(0,16)+")")}));const s=document.createElement("select");s.setAttribute("aria-label","Estado do achado");for(const [v,t] of [["open","Aberto"],["reviewing","Em revisão"],["accepted_risk","Risco aceito"],["resolved_manual","Resolvido manualmente"]]){const o=document.createElement("option");o.value=v;o.textContent=t;s.append(o)}s.value=f.status;li.append(s,button("Detalhes",async()=>{const d=await api("projects/"+p+"/findings/"+f.id);msg("Visto em "+d.observations.length+(d.observations.length===1?" análise":" análises")+" · Mudanças de estado: "+d.history.length+" · Responsável: "+(members.find(m=>m.id===d.assignment?.user_id)?.email||"Não atribuído"))}));if(role!=="viewer"){const assignee=document.createElement("select");assignee.setAttribute("aria-label","Responsável");assignee.append(new Option("Manter responsável",""),new Option("Sem responsável","none"));for(const m of members)assignee.append(new Option(m.email,m.id));li.append(assignee,button("Salvar",async()=>{const data={status:s.value};if(assignee.value)data.assigneeId=assignee.value==="none"?null:assignee.value;await api("projects/"+p+"/findings/"+f.id,"PATCH",data);await refresh()}))}}
 async function refresh(){
  const p=pid;if(!p)return;const [assets,findings,github,reports,security]=await Promise.all([api("projects/"+p+"/assets"),api("projects/"+p+"/findings"),api("projects/"+p+"/github"),api("projects/"+p+"/reports"),api("projects/"+p+"/security")]);if(p!==pid)return;
  await loadIncidents();if(p!==pid)return;
@@ -257,17 +258,27 @@ function keyOf(f){
  if(f.tool==="testssl"&&["TLS1","TLS1_1"].includes(f.rule_id))return "tls_legacy";
  return f.tool+"_"+(f.package?"pacote_"+f.package:f.rule_id);
 }
+/** What to tell the owner about a finding: its own text, the component that needs an update, or the subject. */
+function helpFor(f){
+ const own=GUIDE[keyOf(f)];if(own)return own;
+ if(f.package)return {title:"O componente "+f.package+" tem uma falha conhecida",plain:"A falha é pública, e existem robôs que procuram sistemas que ainda não atualizaram. Quase sempre a solução é atualizar.",who:"Quem cuida do sistema"};
+ return subjectOf(f,SUBJECTS);
+}
 const assetOf=host=>state.assets.find(a=>a.kind==="web"&&hostOf(a.locator)===host);
 /** A later analysis of the same place ran this tool and did not raise the finding again. */
 function goneLater(f){const host=hostOf(f.location),asset=host&&assetOf(host);return state.reports.some(r=>r.created>f.last_seen&&(!host||asset&&r.asset_id===asset.id)&&r.modules.some(m=>m.tool===f.tool&&DONE.includes(m.status)))}
 function problems(){
  const groups=new Map();
  for(const f of state.findings){const key=keyOf(f),g=GUIDE[key];let x=groups.get(key);
-  if(!x)groups.set(key,x={key,guide:g,title:g?.title||(f.package?"Atualize o componente "+f.package:f.title),rank:g?PRIORITY[g.priority]:RANK[f.severity]??3,items:[]});
+  if(!x)groups.set(key,x={key,guide:g,help:helpFor(f),title:helpFor(f).title,rank:g?PRIORITY[g.priority]:RANK[f.severity]??3,items:[]});
   x.items.push(f);x.rank=Math.min(x.rank,RANK[f.severity]===0?0:g?x.rank:RANK[f.severity]??3)}
  for(const x of groups.values()){const has=s=>x.items.some(f=>f.status===s);x.status=has("open")?"open":has("reviewing")?"reviewing":has("accepted_risk")?"accepted_risk":"resolved_manual";x.gone=x.items.every(goneLater)}
  const known=Object.keys(GUIDE),top=x=>Math.min(...x.items.map(f=>({critical:0,high:1})[f.severity]??2)),at=x=>x.guide?known.indexOf(x.key):99;
- return [...groups.values()].sort((a,b)=>a.rank-b.rank||top(a)-top(b)||at(a)-at(b)||a.title.localeCompare(b.title,"pt-BR"));
+ const all=[...groups.values()].sort((a,b)=>a.rank-b.rank||top(a)-top(b)||at(a)-at(b)||a.title.localeCompare(b.title,"pt-BR")||a.key.localeCompare(b.key));
+ // Different alerts can share a subject: number them, so two lines never look like the same problem.
+ const total={},n={};for(const x of all)total[x.title]=(total[x.title]||0)+1;
+ for(const x of all){const t=x.title;if(total[t]>1){n[t]=(n[t]||0)+1;x.title=t+" ("+n[t]+" de "+total[t]+")"}}
+ return all;
 }
 const isOpen=x=>x.rank<4&&["open","reviewing"].includes(x.status);
 const checked=tool=>state.reports.some(r=>r.modules.some(m=>m.tool===tool&&DONE.includes(m.status)));
@@ -313,7 +324,7 @@ function paintHome(all){
    if(role!=="viewer")box.append(act(ready?"#auditar":"#sites",!web.length?"Adicionar site":ready?"Fazer a primeira auditoria":code?"Ver meu código":"Confirmar site","hot"))}
   if(open.length&&(seen||running)){number=open.length;title=known?plural(open.length,"proteção fora do lugar","proteções fora do lugar").replace(/^[0-9]+ /,""):open.length===1?"ponto fora do lugar":"pontos fora do lugar";
    const first=open[0],rest=open.slice(1);if(running)box.append(el("h3","Da última auditoria"));
-   say("Comece por esta",first.title,first.guide?.who?(first.guide.who.includes("hospedagem")?"Sua hospedagem resolve.":"Quem fez o site resolve.")+" A mensagem já está pronta.":"Quem cuida do sistema resolve. A mensagem já está pronta.",first.rank);
+   say("Comece por esta",first.title,first.help.who+" resolve. A mensagem já está pronta.",first.rank);
    box.append(act(problemHref(first),"Ver como corrigir","hot"));
    let label="";for(const [i,x] of rest.entries()){
     if(i===12){const more=rest.slice(12);const b=button("Ver mais "+more.length,()=>{b.replaceWith(...more.map(y=>line(problemHref(y),y.title,RANKS[y.rank],y.rank)))});box.append(b);break}
@@ -331,26 +342,29 @@ function paintHome(all){
 function paintProblem(all){
  const x=all.find(g=>g.key===focusKey),box=$("problema");box.replaceChildren();if(!state.loaded){box.append(el("p","Carregando"));return}
  if(!x){box.append(el("h1","Este problema não está mais na lista"),act("#inicio","Voltar ao início","main"));return}
- const g=x.guide,f=x.items[0],site=hostOf(f.location)||f.location;
- const demo=el("div",undefined,"demo"),raw=el("div",undefined,"raw"),plain=el("div",undefined,"plain");
- raw.append(el("p","A ferramenta diz"),el("code",f.title+(f.title.includes(f.rule_id)?"":" ["+f.rule_id+"]")));plain.append(el("p","A Blindora diz","diz"));
- if(isOpen(x))plain.append(el("p",RANKS[x.rank],"chamada "+WEIGHT[x.rank]));plain.append(el("h1",x.title));demo.append(raw,plain);box.append(demo);
- plain.append(el("p",g?g.what:f.package?"A versão instalada de "+f.package+(f.installed?" ("+f.installed+")":"")+" tem uma falha conhecida.":"Uma ferramenta apontou este item. Ele precisa ser conferido por quem cuida do sistema."));
- plain.append(el("p",g?g.risk:"O alerta, sozinho, não prova que alguém consiga explorar a falha."));
+ const g=x.guide,h=x.help,f=x.items[0],site=hostOf(f.location)||f.location,original=f.title+(f.title.includes(f.rule_id)?"":" ["+f.rule_id+"]");
+ if(isOpen(x))box.append(el("p",RANKS[x.rank],"chamada "+WEIGHT[x.rank]));
+ box.append(el("h1",x.title),el("p",site,"onde"));
+ const risk=el("div",undefined,"risco");risk.append(el("h2",x.rank===4?"O que é":"O que pode acontecer"),el("p",h.plain));
+ if(x.rank<4)risk.append(el("p","Este é um alerta automático. Ele não significa que alguém invadiu o site.","calma"));box.append(risk);
  const uniq=k=>[...new Set(x.items.map(i=>i[k]).filter(Boolean))],fixes=uniq("fixed"),rules=uniq("rule_id");
  const text=g?g.message.replace("{site}",site):f.package&&fixes.length?"Olá! Podem atualizar "+f.package+(f.installed?" da versão "+f.installed:"")+" para "+(fixes.length===1?fixes[0]:"uma versão que inclua estas correções: "+fixes.join("; "))+"? A versão atual tem falha conhecida ("+rules.slice(0,3).join(", ")+(rules.length>3?" e mais "+(rules.length-3):"")+")."
-  :"Olá! A auditoria apontou: "+x.title+" ("+f.rule_id+"), em "+f.location+(f.line?", linha "+f.line:"")+". Podem conferir?";
- if(text){const card=el("div",undefined,"recado"),b=button("Copiar mensagem",()=>copy(text,b));card.append(el("h2",g?.who||"Mande para quem cuida do sistema"),el("p",text),b);box.append(card)}
- if(g)box.append(el("h3","Como corrigir"),el("p",g.fix));
+  :"Olá! A auditoria apontou: "+original+", em "+f.location+(f.line?", linha "+f.line:"")+". "+(h.ask||"Podem conferir?");
+ if(text){const card=el("div",undefined,"recado"),send=act("https://wa.me/?text="+encodeURIComponent(text),"Enviar pelo WhatsApp","main"),b=button("Copiar mensagem",()=>copy(text,b));send.target="_blank";send.rel="noopener noreferrer";
+  card.append(el("h2",h.who+" resolve"),el("p","A mensagem está pronta. É só escolher o contato.","dica"),el("p",text,"texto"),send,b);box.append(card)}
  if(x.rank<4){
-  box.append(el("h3","Em que pé está?"));
-  const notes={open:x.gone?"Não apareceu na última auditoria. Se foi corrigido, marque como corrigido.":"A placa continua fora do lugar.",reviewing:"Continua fora do lugar, marcada como em andamento.",resolved_manual:x.gone?"Corrigido. A última auditoria não encontrou mais.":"Placa encaixada. A próxima auditoria confirma e, se o problema continuar, ela volta para a lista.",accepted_risk:"Você aceitou o risco. Continua no relatório."},names=[["open","Não resolvi"],["reviewing","Resolvendo"],["resolved_manual","Corrigido"],["accepted_risk","Deixar assim"]];
-  if(role==="viewer")box.append(el("p",names.find(n=>n[0]===x.status)[1]));
-  else{const seg=el("div",undefined,"escolha");for(const [v,t] of names){const b=button(t,()=>mark(x,v));b.setAttribute("aria-pressed",String(v===x.status));seg.append(b)}box.append(seg)}
-  const note=el("p",notes[x.status]);note.setAttribute("role","status");box.append(note);
+  const notes={open:x.gone?"Não apareceu na última auditoria. Se foi corrigido, marque aqui.":"Quando avisarem que está pronto, marque aqui. A próxima auditoria confirma.",reviewing:"Marcado como em andamento. Quando ficar pronto, marque aqui.",resolved_manual:x.gone?"Corrigido. A última auditoria não encontrou mais.":"Marcado como corrigido. A próxima auditoria confirma e, se o problema continuar, ele volta para a lista.",accepted_risk:"Você decidiu deixar assim. Continua no relatório."},names=[["open","Não resolvi"],["reviewing","Resolvendo"],["resolved_manual","Corrigido"],["accepted_risk","Deixar assim"]];
+  const reader=role==="viewer",note=el("p",reader&&isOpen(x)?names.find(n=>n[0]===x.status)[1].replace("Não resolvi","Ainda não resolvido")+". Quem pode mudar é o responsável pela conta.":notes[x.status]);note.setAttribute("role","status");
+  box.append(el("h3",reader?"Situação":{open:"Já resolveu?",reviewing:"Já resolveu?",resolved_manual:"Corrigido",accepted_risk:"Deixado assim"}[x.status]),note);
+  if(role!=="viewer"){
+   if(isOpen(x)){const done=button("Já foi corrigido",()=>mark(x,"resolved_manual"));done.className="feito";box.append(done)}
+   const more=el("details"),seg=el("div",undefined,"escolha");for(const [v,t] of names){const b=button(t,()=>mark(x,v));b.setAttribute("aria-pressed",String(v===x.status));seg.append(b)}
+   more.append(el("summary",isOpen(x)?"Outras opções":"Mudar a situação"),seg);box.append(more);
+  }
  }
- const d=el("details"),ul=el("ul");d.append(el("summary","Detalhes técnicos ("+plural(x.items.length,"registro","registros")+")"));
- if(g)d.append(el("p","No relatório: "+g.report+"."));
+ const d=el("details"),ul=el("ul");d.append(el("summary","Detalhes para o técnico ("+plural(x.items.length,"registro","registros")+")"));
+ const raw=el("div",undefined,"raw");raw.append(el("p","A ferramenta diz"),el("code",original));d.append(raw);
+ if(g)d.append(el("p","No relatório: "+g.report+"."),el("p",g.what+" "+g.risk),el("h4","Como corrigir"),el("p",g.fix));
  for(const item of x.items){const li=el("li");findingRow(li,item,pid);li.append(el("span","Visto pela primeira vez em "+when(item.first_seen)+", pela última em "+when(item.last_seen),"meta"));ul.append(li)}
  d.append(ul);box.append(d);
 }
