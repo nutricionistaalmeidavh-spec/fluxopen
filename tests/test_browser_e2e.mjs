@@ -146,13 +146,19 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.getByRole("button",{name:"Continuar",exact:true}).click();await page.locator("#challengeText").getByText(/_blindora.padaria-aurora.com.br/).waitFor();
   // The same code is there after closing and coming back.
   const code=await page.locator("#challengeText dd").nth(2).textContent();assert.equal(await page.locator("#authDeclare").isVisible(),false);
-  await page.reload();await open(page,"inicio");await page.locator("#agora").getByText("Já criou o registro no domínio?").waitFor();if(process.env.SHOTS)await page.waitForTimeout(1500);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-inicio.png"});
+  await page.reload();await open(page,"inicio");await page.locator("#agora").getByText("Já colocou o código?").waitFor();if(process.env.SHOTS)await page.waitForTimeout(1500);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-inicio.png"});
   await open(page,"sites");await page.locator("#challengeText dd").nth(2).waitFor();assert.equal(await page.locator("#challengeText dd").nth(2).textContent(),code);
   if(process.env.SHOTS){await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.waitForTimeout(1500);await page.screenshot({path:process.env.SHOTS+"/codigo.png"});await page.setViewportSize({width:1280,height:820});await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/codigo-d.png"});await page.setViewportSize({width:390,height:844})}
   // The steps follow the provider found by the server, and the other path only needs one message.
   await page.locator(".passos").getByText("Entre na Hostinger").waitFor();assert.equal(await page.locator("#authProvider").inputValue(),"hostinger");
   if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/eu-mesmo.png"});
   await page.locator("#authProvider").selectOption("registrobr");await page.locator(".passos").getByText("Entre em registro.br").waitFor();
+  // Without access to the DNS: the tag, the request for the AI tool and the plain text. A free address has no other choice.
+  const raw=code.replace("Copiar valor","");await page.getByRole("button",{name:"No próprio site"}).click();const tag=page.locator("#challengeText .copia code");
+  assert.match(await tag.nth(0).textContent(),/index\.html/);assert.equal(await tag.nth(1).textContent(),'<meta name="blindora" content="'+raw+'">');assert.equal(await page.locator("#challengeText .copia code").nth(2).textContent(),raw);
+  await page.getByRole("button",{name:"Já publiquei, pode conferir"}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.SHOTS){await page.waitForTimeout(400);await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/no-site.png"})}
+  assert.deepEqual(await page.evaluate(()=>{const a=state.assets.find(x=>x.id===$("authAsset").value),old=a.locator;a.locator="https://meuapp.lovable.app/";keep.set("prova-"+a.id,"dominio");showDomain();const r=[$("authHow").classList.contains("hide"),$("challengeText").textContent.includes("Lovable")];a.locator=old;showDomain();return r}),[true,true]);
   await page.getByRole("button",{name:"Outra pessoa"}).click();const ask=new URL(await page.locator("#challengeText").getByRole("link",{name:"Enviar pelo WhatsApp"}).getAttribute("href")).searchParams.get("text");
   assert.ok(ask.includes(code.replace("Copiar valor",""))&&ask.includes("Nome: _blindora\n"),ask);if(process.env.SHOTS)await page.locator("#authForm").screenshot({path:process.env.SHOTS+"/outra-pessoa.png"});
   await open(page,"inicio");await page.locator("#agora").getByText("Já avisaram que está pronto?").waitFor();await open(page,"sites");

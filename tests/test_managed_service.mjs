@@ -537,3 +537,25 @@ test("Microsoft 365: entrada única da própria sessão, só leitura e sem guard
  const saved=JSON.stringify((await env.DB.prepare("SELECT * FROM saas_checkups").bind().all()).results);assert.ok(!/token-ms|segredo-ms/.test(saved));
  access=200;const again=new URL((await api(env,"checkup/microsoft/start","POST",{},a)).j.url).searchParams.get("state");assert.equal((await finish(a,again)).j.microsoft.items[0].state,"falta");
 });
+test("confirmar sem DNS: etiqueta, texto só na rápida e nada fora do próprio endereço",async t=>{
+ const {pageProof,FREE_HOST}=await import("../cloudflare/page-proof.mjs");
+ assert.ok(FREE_HOST.test("meuapp.lovable.app")&&!FREE_HOST.test("lovable.app")&&!FREE_HOST.test("padaria.com.br"));
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);env.SAAS_RESOLVE_TXT=async()=>[];
+ const code=(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().first()).challenge,host=new URL(asset.locator).hostname;let html="<html><head></head><body>oi</body></html>";env.SAAS_READ_PAGE=async h=>(assert.equal(h,host),html);
+ const scan=x=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true,confirmActive:true,...x},a),verify=()=>api(env,`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},a);
+ assert.equal((await verify()).status,422);assert.equal((await scan()).status,403);
+ html=`<head><meta name="blindora" content="${code}"></head><body></body>`;assert.equal((await verify()).status,200);assert.equal((await scan()).status,201);await deliver(env,orders.at(-1));
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ assert.equal((await scan({mode:"active"})).status,201,"a etiqueta vale para a completa");await deliver(env,orders.at(-1));
+ // A visitor can write the tag in a comment of the page: in the body it counts only as text.
+ html=`<head></head><body><meta name="blindora" content="${code}"></body>`;assert.equal(await pageProof(env,host,code),"texto");
+ const refused=await scan({mode:"active"});assert.equal(refused.status,403);assert.match(JSON.stringify(refused.j),/só para a auditoria rápida/);assert.equal((await scan()).status,201);
+ delete env.SAAS_READ_PAGE;const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original});const seen=[],tag=`<head><meta name="blindora" content="${code}"></head>`;
+ const net=answers=>{seen.length=0;globalThis.fetch=async(u,o)=>{seen.push(String(u));assert.equal(o.redirect,"manual");return answers[String(u)]||new Response("",{status:404})}};
+ const page=(body,type="text/html; charset=utf-8")=>new Response(body,{headers:{"content-type":type}}),go=to=>new Response(null,{status:301,headers:{location:to}});
+ net({"https://a.com/":go("https://www.a.com/"),"https://www.a.com/":page(tag)});assert.equal(await pageProof(env,"a.com",code),"etiqueta");
+ for(const to of ["https://outro.com/","http://a.com/","https://a.com:8443/","https://x@a.com/"]){net({"https://a.com/":go(to),[to]:page(tag)});assert.equal(await pageProof(env,"a.com",code),"",to);assert.equal(seen.length,1)}
+ net({"https://a.com/":go("https://a.com/")});assert.equal(await pageProof(env,"a.com",code),"");assert.equal(seen.length,3);
+ net({"https://a.com/":page(tag,"text/plain")});assert.equal(await pageProof(env,"a.com",code),"");
+ net({"https://a.com/":page("x".repeat(1_200_000)+code)});assert.equal(await pageProof(env,"a.com",code),"","para em 1 MB");
+});
