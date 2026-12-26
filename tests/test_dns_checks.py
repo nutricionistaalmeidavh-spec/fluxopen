@@ -1,5 +1,7 @@
 import json
+import subprocess
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -10,7 +12,7 @@ try:
     from scanner import dns_checks as d
 except ImportError:
     d = None
-from scanner.runner import ZAP_EXCLUDE, command, execute, exploited_templates, normalize_findings, zap_plan
+from scanner.runner import ZAP_EXCLUDE, audit, command, execute, exploited_templates, normalize_findings, run_limited, zap_plan
 
 
 @unittest.skipIf(d is None, "dnspython e tldextract não instalados")
@@ -85,7 +87,65 @@ class ActiveChecks(unittest.TestCase):
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / (name + ".yaml")).write_text("info:\n  tags: " + tags + "\n")
             self.assertEqual(exploited_templates(root, "/out"), ["-t", "/out/kev.txt"])
+            exploited_templates(root, "/out", recent=True)
+            self.assertEqual(len((root / "kev.txt").read_text().split()), 2)
+            exploited_templates(root, "/out")
             self.assertEqual((root / "kev.txt").read_text(), "/out/nuclei-templates/http/cves/2021/a.yaml\n")
+
+    def test_time_limit_stops_children_and_keeps_partial_results(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, began = Path(temp), time.time()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_limited(["sh", "-c", "(sleep 6; touch vivo) & sleep 30"], root, None, 1)
+            self.assertLess(time.time() - began, 5)
+            calls = []
+            def fake(args, cwd, env, timeout):
+                calls.append(args)
+                Path(args[args.index("-o") + 1]).write_text(json.dumps({"template-id": "t" + str(len(calls)), "info": {"severity": "high"}}) + "\n")
+                if len(calls) == 2:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                return subprocess.CompletedProcess(args, 0, "")
+            with mock.patch("scanner.runner.prepare_templates"), mock.patch("scanner.runner.run_limited", fake):
+                result = execute("nuclei", "https://a.com/", "a.com", root, native=True, limit=100)
+            self.assertEqual((result["status"], result["partial"]), ("warning", True))
+            self.assertIn("kev", calls[1][calls[1].index("-etags") + 1])
+            self.assertEqual([f["rule_id"] for f in normalize_findings("nuclei", root)], ["t1", "t2"])
+            time.sleep(max(0, 7 - (time.time() - began)))
+            self.assertFalse((root / "vivo").exists())
+
+    def test_checks_run_together_and_respect_order(self):
+        seen = []
+        def fake(tool, *args, **kwargs):
+            time.sleep(0.3)
+            seen.append(tool)
+            if tool == "zap":
+                raise RuntimeError()
+            return dict(tool=tool, status="ok", seconds=0, excerpt="")
+        manifest = {"id": "a" * 32, "url": "https://a.com/", "mode": "passive", "tools": ["zap", "versoes", "httpx", "email"]}
+        with tempfile.TemporaryDirectory() as temp, mock.patch("scanner.runner.execute", fake):
+            began = time.time()
+            report = audit(manifest, Path(temp), native=True, resolve=False, together=True)
+        self.assertLess(time.time() - began, 1.1)
+        self.assertLess(seen.index("httpx"), seen.index("versoes"))
+        self.assertEqual([m["tool"] for m in report["modules"]], manifest["tools"])
+        self.assertEqual([m["status"] for m in report["modules"]], ["error", "ok", "ok", "ok"])
+
+    def test_tls_parts_are_merged_even_when_one_is_interrupted(self):
+        def fake(args, cwd, env, timeout):
+            path = Path(args[args.index("--jsonfile") + 1])
+            if "-p" in args:
+                path.write_text('[{"id":"TLS1","severity":"LOW","finding":"offered (deprecated)"}]')
+            elif "--BB" in args:
+                path.write_text('[{"id":"service","severity":"INFO","finding":"HTTP"},{"id":"ROBOT","severity":"HIGH","finding":"VULNERABLE"},')
+                raise subprocess.TimeoutExpired(args, timeout)
+            else:
+                path.write_text("[]")
+        with tempfile.TemporaryDirectory() as temp, mock.patch("scanner.runner.run_limited", fake), \
+             mock.patch("scanner.runner.certificate", return_value=[{"id": "cert_trust", "severity": "HIGH", "finding": "x"}]):
+            result = execute("testssl", "https://a.com/", "a.com", Path(temp), native=True, limit=60)
+            found = normalize_findings("testssl", Path(temp))
+        self.assertEqual((result["status"], result["partial"]), ("warning", True))
+        self.assertEqual({f["rule_id"]: f["severity"] for f in found}, {"cert_trust": "high", "TLS1": "low", "ROBOT": "high"})
 
     def test_zap_active_scope(self):
         plan = zap_plan("https://loja.com.br/a?b=1", Path("/x"))

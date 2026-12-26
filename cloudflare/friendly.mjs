@@ -1,98 +1,14 @@
 import {renderProfessionalReport, friendlyReportFilename} from "./report-layout.mjs";
-export {friendlyReportFilename};
+import {KNOWLEDGE} from "./knowledge.mjs";
+export {friendlyReportFilename,KNOWLEDGE};
 /**
  * FluxOpen report interpreter — no LLM, network, paid service or personal data.
  * Pure deterministic mapping of scanner evidence to Portuguese explanations.
  * Old D1 reports are interpreted at READ time, without modifying their signed originals.
  * Do not equate passive scanner warnings with confirmed exploitable vulnerabilities.
  */
-export const KNOWLEDGE={
-  zap_10035:{title:"Proteção HTTPS pode ser reforçada (HSTS)",priority:"alta",
-    description:"O navegador não recebe uma instrução para continuar utilizando conexões HTTPS nas próximas visitas.",
-    impact:"Sem essa proteção adicional, uma tentativa de acesso por HTTP pode ficar menos protegida em algumas situações.",
-    recommendation:"Configurar o cabeçalho Strict-Transport-Security (HSTS) gradualmente, confirmando HTTPS nos subdomínios antes de habilitar includeSubDomains."},
-  zap_10038:{title:"Política de proteção contra scripts não configurada (CSP)",priority:"alta",
-    description:"O site não envia regras explícitas que limitam as origens dos scripts e de outros conteúdos carregados pelo navegador.",
-    impact:"Uma CSP adequada ajuda a reduzir o impacto de algumas falhas de injeção de conteúdo, mas não substitui a correção da causa.",
-    recommendation:"Definir uma Content-Security-Policy (CSP), começar em modo Report-Only, testar recursos legítimos e então aplicar a política com bloqueio."},
-  tls_legacy:{title:"Versões antigas de criptografia TLS oferecidas",priority:"alta",
-    description:"A ferramenta observou que a conexão aceita pelo menos uma versão antiga de TLS (1.0 ou 1.1).",
-    impact:"Conexões negociadas com versões antigas têm proteção inferior à recomendada atualmente.",
-    recommendation:"Confirmar o resultado com outra ferramenta e configurar o TLS mínimo como 1.2 no provedor responsável pelo HTTPS, sem prejudicar clientes compatíveis."},
-  zap_10063:{title:"Permissões do navegador sem restrição explícita",priority:"media",
-    description:"O site não declara quais recursos do navegador podem ser utilizados, como câmera e localização.",
-    impact:"Definir permissões restritas ajuda a reduzir a superfície de abuso em componentes incorporados.",
-    recommendation:"Adicionar Permissions-Policy apenas com os recursos necessários e verificar possíveis integrações."},
-  zap_90003:{title:"Integridade de alguns recursos externos não declarada",priority:"media",
-    description:"O scanner encontrou referências a arquivos externos sem um atributo de integridade verificável.",
-    impact:"Quando um arquivo externo é alterado, a ausência de verificação de integridade pode ampliar o impacto. Nem todos os recursos permitem SRI.",
-    recommendation:"Examinar scripts e estilos externos; usar Subresource Integrity (SRI) quando aplicável ou hospedar recursos sob controle próprio."},
-  zap_10202:{title:"Possível ausência de proteção contra solicitações indevidas (CSRF)",priority:"revisar",
-    description:"O scanner não identificou uma proteção anti-CSRF na página sinalizada.",
-    impact:"Só representa um problema se houver uma ação autenticada que modifica dados e não possua proteção equivalente.",
-    recommendation:"Verificar se essa página contém formulários ou ações autenticadas que alteram dados; caso existam, validar proteção CSRF adequada."},
-  zap_90004:{title:"Política de isolamento de recursos não definida",priority:"baixa",
-    description:"O navegador não recebeu uma política Cross-Origin-Embedder-Policy (COEP).",
-    impact:"A ausência da política pode ser aceitável; ela não é obrigatória para todos os sites.",
-    recommendation:"Avaliar se o aplicativo precisa de isolamento de origem e testar integrações antes de habilitar COEP."},
-  zap_10049:{title:"Comportamento de cache requer verificação",priority:"revisar",
-    description:"O scanner observou páginas ou respostas não armazenáveis em cache.",
-    impact:"O comportamento pode ser intencional, principalmente em respostas dinâmicas ou sensíveis.",
-    recommendation:"Conferir as regras de cache; não é necessário alterar respostas que devem permanecer privadas ou sem cache."},
-  zap_10109:{title:"Aplicação web moderna identificada",priority:"informativo",
-    description:"O scanner reconheceu características de uma aplicação web moderna.",
-    impact:"Trata-se de uma informação técnica, não de uma vulnerabilidade.",
-    recommendation:"Nenhuma correção exigida por essa observação isolada."},
-  "email_spf-ausente":{title:"Falta dizer quem pode enviar e-mail pela sua empresa (SPF)",priority:"alta",
-    description:"O domínio não publica a lista de servidores autorizados a enviar e-mail em seu nome.",
-    impact:"Fica mais fácil um golpista enviar boletos e cobranças que parecem vir da sua empresa.",
-    recommendation:"Pedir ao provedor de e-mail o registro SPF e publicar no DNS. Se o domínio não envia e-mail, publicar v=spf1 -all."},
-  "email_dmarc-ausente":{title:"Falta proteção contra e-mail falso em nome da empresa (DMARC)",priority:"alta",
-    description:"O domínio não diz o que fazer com mensagens que falham na conferência do remetente.",
-    impact:"Mensagens falsas com o nome da empresa têm mais chance de chegar a clientes e funcionários.",
-    recommendation:"Publicar um registro TXT em _dmarc começando com p=none, conferir os relatórios e depois mudar para quarantine ou reject."},
-  "email_dmarc-observa":{title:"A proteção contra e-mail falso só observa (DMARC p=none)",priority:"media",
-    description:"O DMARC existe, mas pede apenas relatórios. Ele não manda bloquear mensagens falsas.",
-    impact:"Um e-mail falso em nome da empresa ainda pode ser entregue.",
-    recommendation:"Depois de confirmar nos relatórios que os e-mails verdadeiros passam, mudar para p=quarantine e então p=reject."},
-  "email_spf-aberto":{title:"Qualquer servidor pode enviar e-mail pela sua empresa (SPF +all)",priority:"alta",
-    description:"O registro SPF termina autorizando todos os servidores da internet.",
-    impact:"A proteção deixa de existir na prática: uma mensagem falsa passa na conferência.",
-    recommendation:"Trocar o final do registro por -all ou ~all depois de listar os serviços que enviam e-mail."},
-  "email_spf-neutro":{title:"O SPF não recusa remetentes falsos",priority:"media",
-    description:"O registro existe, mas não diz o que fazer com servidores fora da lista.",
-    impact:"Os servidores de destino tendem a tratar uma mensagem falsa como se não houvesse regra.",
-    recommendation:"Terminar o registro com ~all e, após conferir os envios legítimos, com -all."},
-  "email_spf-duplicado":{title:"Há mais de um registro SPF",priority:"alta",
-    description:"O domínio publica dois ou mais registros SPF. Só pode existir um.",
-    impact:"A conferência dá erro, e até e-mails verdadeiros podem ir para o spam.",
-    recommendation:"Juntar os serviços autorizados em um único registro e apagar os outros."},
-  "email_dmarc-duplicado":{title:"Há mais de um registro DMARC",priority:"alta",
-    description:"O domínio publica dois ou mais registros DMARC. Só pode existir um.",
-    impact:"Os servidores de destino ignoram a proteção.",
-    recommendation:"Manter um único registro em _dmarc e apagar os outros."},
-  "email_spf-limite":{title:"O SPF passa do limite de consultas",priority:"media",
-    description:"O registro exige mais de 10 consultas de DNS, o máximo permitido.",
-    impact:"A conferência dá erro, e e-mails verdadeiros podem ser recusados.",
-    recommendation:"Remover do registro os serviços que a empresa não usa mais."},
-  "email_dominios-parecidos":{title:"Existem endereços parecidos com o seu",priority:"informativo",
-    description:"Encontramos domínios parecidos que já têm dono e podem receber e-mail. Muitos pertencem a outras empresas.",
-    impact:"Um endereço parecido pode ser usado para enganar clientes, mas a lista não indica fraude.",
-    recommendation:"Conferir se algum copia a sua marca. Em caso de golpe, guardar provas e denunciar ao registrador."},
-  "subdominios_subdominio-abandonado":{title:"Subdomínio aponta para um endereço que não existe mais",priority:"alta",
-    description:"O DNS ainda direciona um subdomínio para um serviço que foi desligado.",
-    impact:"Dependendo do serviço, outra pessoa pode recriar esse endereço e publicar uma página com o nome da empresa.",
-    recommendation:"Apagar o registro no DNS se o serviço não é mais usado, ou apontar para o endereço correto."},
-  "zap-ativo_40018":{title:"Possível acesso ao banco de dados pelo site (SQL injection)",priority:"alta",
-    description:"Um campo ou endereço respondeu como se o texto enviado fosse parte de um comando do banco de dados.",
-    impact:"Se confirmado, um invasor pode ler ou alterar dados de clientes.",
-    recommendation:"Usar consultas parametrizadas no ponto indicado. Confirmar o alerta com o desenvolvedor antes de encerrar."},
-  "zap-ativo_40012":{title:"O site aceita script enviado por um link (XSS)",priority:"alta",
-    description:"Um texto enviado no endereço voltou na página sem tratamento.",
-    impact:"Um link malicioso pode executar código no navegador de quem clicar e roubar a sessão.",
-    recommendation:"Tratar a saída na página indicada, sem inserir texto do usuário como HTML, e definir uma CSP."}
-};
 const ORDER={alta:0,media:1,baixa:2,revisar:3,informativo:4};
+const SEVERITY={critical:0,high:1,medium:2,low:3,warning:4,warn:4,info:5};
 const canonicalSeverity=s=>String(s||"").toLowerCase();
 const escapeHTML=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const truncate=(v,n)=>String(v??"").slice(0,n);
@@ -126,9 +42,11 @@ export function buildFriendlyReport(report){
     if(!item){
       item={id,tool,title:info.title,priority:info.priority,description:info.description,
         impact:info.impact,recommendation:info.recommendation,occurrences:0,
-        urls:[],evidence:[],source:"log",scannerTitle:truncate(raw.title||"",140)};
+        urls:[],evidence:[],source:"log",scannerTitle:truncate(raw.title||"",140),ruleId:truncate(raw.rule_id||id.replace(/^zap_/,""),120),severity:""};
       items.set(id,item);
     }
+    // Highest severity seen: the report puts a high or critical alert first, like the customer panel.
+    if((SEVERITY[canonicalSeverity(raw.severity)]??9)<(SEVERITY[item.severity]??9))item.severity=canonicalSeverity(raw.severity);
     const count=Number.isFinite(Number(options.count))?Math.max(1,Math.min(999,Number(options.count))):1;
     item.occurrences=Math.max(item.occurrences,count);
     if(options.source==="estruturado")item.source="estruturado";
@@ -158,7 +76,7 @@ export function buildFriendlyReport(report){
         if(/not offered|disabled|not supported/i.test(desc))continue;
         if(!/offered|supported|enabled/i.test(desc))continue;
         register("tls_legacy",tool,f,{source:"estruturado",urls:[f.url],evidence:norm.replace("TLS1_1","TLS 1.1").replace("TLS1","TLS 1.0")+": "+desc});
-      }else if(["high","critical","medium"].includes(canonicalSeverity(f.severity))&&desc){
+      }else if(["high","critical","medium","low","warn","warning"].includes(canonicalSeverity(f.severity))&&desc){
         register("testssl_"+(norm||title.slice(0,50)),tool,f,{source:"estruturado",urls:[f.url],evidence:title+": "+desc});
       }
     }else if(tool){
@@ -210,14 +128,16 @@ export function buildFriendlyReport(report){
   const failed=report.status==="failed"||modules.some(m=>m.status==="error");
   const incomplete=report.coverage?.truncated===true||hasZapPartial||failed||modules.length===0||modules.some(m=>m.status==="skipped")||report.status==="completed_with_errors";
   const caveats=[
-    "Auditoria automatizada conservadora: não testa integralmente autenticação, permissões internas, pagamentos ou invasões reais.",
-    "Alertas de scanners são indícios que precisam ser confirmados; não equivalem a falhas exploráveis comprovadas."
+    "A auditoria é automática. Ela não testa por completo o login, as permissões internas nem os pagamentos.",
+    "Os alertas são indícios. Quem cuida do site precisa confirmar cada um antes de tratar como falha."
   ];
-  if(report.coverage?.truncated===true)caveats.push("O limite de transmissão reduziu os achados disponíveis. Ausência no relatório não demonstra correção.");
-  if(hasZapPartial)caveats.push("As evidências do ZAP são parciais: houve erro na geração do relatório estruturado. Os avisos em texto foram recuperados.");
-  if(knownSubdomains.size)caveats.push("Subdomínios identificados por reconhecimento não foram automaticamente incluídos no escopo da auditoria.");
-  if(modules.some(m=>m.status==="skipped"))caveats.push("Ferramentas ignoradas não foram executadas; cobertura limitada ao escopo aplicável.");
-  if(failed)caveats.push("Uma ou mais ferramentas não concluíram normalmente; o resultado é inconclusivo para essas verificações.");
+  if(report.coverage?.truncated===true)caveats.push("O resultado era grande e foi cortado. Um ponto que não aparece aqui pode continuar existindo.");
+  if(hasZapPartial)caveats.push("As evidências da conferência das páginas (ZAP) são parciais: o resultado completo falhou e os avisos em texto foram recuperados.");
+  if(knownSubdomains.size)caveats.push("Os outros endereços encontrados (subdomínios) não foram auditados.");
+  if(modules.some(m=>m.status==="skipped"))caveats.push("Algumas conferências não se aplicavam a este site e não rodaram.");
+  const cut=modules.filter(m=>m.partial===true).length;
+  if(cut)caveats.push((cut===1?"Uma conferência parou":cut+" conferências pararam")+" no limite de tempo. Os testes mais importantes rodam primeiro, mas parte dos outros ficou de fora.");
+  if(failed)caveats.push("Uma ou mais conferências não terminaram. Para elas, não há resultado.");
   const priorityCount=list.filter(x=>x.priority==="alta").length;
   return{
     version:1,

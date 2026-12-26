@@ -81,7 +81,7 @@ test("cota do plano, executor fora do ar e prova de domínio vencida",async t=>{
  const start=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);
  const down=globalThis.fetch;globalThis.fetch=async()=>new Response("{}",{status:500});
  assert.equal((await start()).status,502);globalThis.fetch=down;
- assert.equal((await api(env,"plan","GET",undefined,a)).j.usage.scansThisMonth,0);
+ assert.equal((await api(env,"plan","GET",undefined,a)).j.usage.quickThisMonth,0);
  const orders=executor(t,env);
  assert.equal((await start()).status,201);assert.equal((await deliver(env,orders[0])).status,200);
  assert.equal((await start()).status,402);
@@ -118,9 +118,44 @@ test("falhas conhecidas na auditoria automática exigem pedido e liberação",as
  await cron();assert.equal(orders[1].mode,"active");assert.ok(orders[1].tools.includes("nuclei"));
  for(const x of ["zap-ativo","ffuf","feroxbuster"])assert.ok(!orders[1].tools.includes(x),x);
  assert.equal((await deliver(env,orders[1])).status,200);
- await status("none");await cron();assert.equal(orders[2].mode,"passive");assert.match((await row()).last_error,/^Falhas conhecidas/);
- await deliver(env,orders[2]);
+ // The full one happens once a week; the others are quick and say nothing.
+ await cron();assert.equal(orders[2].mode,"passive");assert.equal((await row()).last_error,null);await deliver(env,orders[2]);
+ const older=()=>env.DB.prepare("UPDATE saas_scans SET created=created-7*86400").bind().run();
+ await older();await status("none");await cron();assert.equal(orders[3].mode,"passive");assert.match((await row()).last_error,/^Falhas conhecidas/);
+ await deliver(env,orders[3]);
  await set({frequency:"off"});assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM saas_schedule_known").bind().first()).n,0);
+});
+test("planos: automática fora da cota, cota de completas, limite diário de sites e teto separado",async t=>{
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ const {PLANS}=await import("../cloudflare/saas-plans.mjs");
+ const plan=p=>env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,?,1) ON CONFLICT(workspace_id) DO UPDATE SET plan=excluded.plan").bind(a.workspace,p).run();
+ const usage=async()=>(await api(env,"plan","GET",undefined,a)).j.usage;
+ const start=(x={})=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true,confirmActive:true,...x},a);
+ const cron=async()=>{await env.DB.prepare("UPDATE saas_scan_schedules SET next_run=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ await plan("pro");await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ await api(env,`projects/${pid}/schedule`,"POST",{assetId:asset.id,frequency:"weekly",authorized:true},a);
+ await cron();await deliver(env,orders.at(-1));assert.equal((await usage()).quickThisMonth,0);
+ // The customer cannot mark a manual audit as automatic to escape the quota.
+ assert.equal((await start({scheduled:true})).status,201);await deliver(env,orders.at(-1));assert.equal((await usage()).quickThisMonth,1);
+ const fill=async(mode,n)=>{for(let i=0;i<n;i++)await env.DB.prepare("INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) SELECT workspace_id,project_id,?,asset_id,url,tools,?,'completed',created_by,created,updated FROM saas_scans LIMIT 1").bind(mode+i,mode).run()};
+ await fill("passive",PLANS.pro.quickPerMonth-1);assert.match((await start()).j.detail,/auditorias rápidas/);
+ let n=orders.length;await cron();assert.equal(orders.length,n+1);await deliver(env,orders.at(-1));
+ assert.equal((await start({mode:"active"})).status,201);assert.ok(!orders.at(-1).tools.includes("feroxbuster"));await deliver(env,orders.at(-1));
+ await fill("active",PLANS.pro.fullPerMonth-1);assert.match((await start({mode:"active"})).j.detail,/auditorias completas/);
+ // Agency: five sites a day, and the sixth has to be weekly.
+ await plan("agency");
+ const daily=async(i,frequency="daily")=>{const x=(await api(env,`projects/${pid}/assets`,"POST",{kind:"web",environment:"production",locator:`https://s${i}.empresa-teste.com.br/`},a)).j;return api(env,`projects/${pid}/schedule`,"POST",{assetId:x.id,frequency,authorized:true},a)};
+ for(let i=0;i<PLANS.agency.dailySites;i++)assert.equal((await daily(i)).status,200);
+ assert.match((await daily(9)).j.detail,/até 5 sites/);assert.equal((await daily(10,"weekly")).status,200);
+ await env.DB.prepare("DELETE FROM saas_scan_schedules WHERE asset_id<>?").bind(asset.id).run();
+ // The free ceiling never blocks who pays, and a refused turn is tried again soon.
+ env.SAAS_DAILY_FREE_LIMIT="0";assert.equal((await start()).status,201);await deliver(env,orders.at(-1));
+ env.SAAS_DAILY_SCAN_LIMIT="1";await cron();
+ const next=(await env.DB.prepare("SELECT next_run,last_error FROM saas_scan_schedules").bind().first()),now=Date.now()/1000;
+ assert.ok(next.next_run>now&&next.next_run<now+700);assert.equal(next.last_error,null);
+ const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://gratis.example.org/"});
+ const free=()=>api(env,`projects/${B.pid}/scans`,"POST",{assetId:B.asset.id,mode:"passive",authorized:true},b);
+ assert.equal((await free()).status,429);env.SAAS_DAILY_FREE_LIMIT="1";assert.equal((await free()).status,201);
 });
 test("auditoria ativa completa cabe no relatório e traz os achados novos em português",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
@@ -252,8 +287,8 @@ test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
  const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
  for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
 });
-const nextWeek=env=>env.DB.prepare("UPDATE saas_scans SET created=created-7*86400-1").bind().run();
-test("1 auditoria grátis por semana, por conta e por site, e DNS conferido em toda auditoria",async t=>{
+const nextMonth=env=>env.DB.prepare("UPDATE saas_scans SET created=created-30*86400-1").bind().run();
+test("1 auditoria grátis por mês, por conta e por site, e DNS conferido em toda auditoria",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),A=await site(env,a);
  const start=(s,x)=>api(env,`projects/${x.pid}/scans`,"POST",{assetId:x.asset.id,mode:"passive",authorized:true},s);
  const txt=env.SAAS_RESOLVE_TXT;env.SAAS_RESOLVE_TXT=async()=>[];
@@ -263,7 +298,7 @@ test("1 auditoria grátis por semana, por conta e por site, e DNS conferido em t
  const no=await start(a,A);assert.equal(no.status,402);assert.match(no.j.detail,/próxima libera em \d\d\/\d\d\/\d{4}/);
  const b=await account(env,"b@e.com"),B=await site(env,b,{url:"https://loja.example.org/outra"});assert.equal((await start(b,B)).status,402);
  const c=await account(env,"c@e.com"),C=await site(env,c,{url:"https://outraloja.example.org/"});assert.equal((await start(c,C)).status,201);
- await nextWeek(env);env.SAAS_RESOLVE_TXT=async()=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
+ await nextMonth(env);env.SAAS_RESOLVE_TXT=async()=>(await env.DB.prepare("SELECT challenge FROM saas_authorizations").bind().all()).results.map(r=>r.challenge);
  assert.equal((await start(a,A)).status,201);
 });
 test("autorização: declaração registrada, testes ativos só com liberação e documento do prestador",async t=>{
@@ -300,7 +335,7 @@ test("autorização: declaração registrada, testes ativos só com liberação 
 test("denúncia e bloqueio de site e de conta",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
  const start=()=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);
- assert.equal((await start()).status,201);await deliver(env,orders[0]);await nextWeek(env);
+ assert.equal((await start()).status,201);await deliver(env,orders[0]);await nextMonth(env);
  const report=(x,o=O)=>worker.fetch(new Request(O+"/denuncia",{method:"POST",headers:{origin:o,"content-type":"application/x-www-form-urlencoded","cf-connecting-ip":"1.2.3.4"},body:new URLSearchParams({site:"https://empresa-teste.com.br/x",contato:"dono@site.com",mensagem:"Testaram meu site sem permissão <script>",...x})}),env);
  const form=await worker.fetch(new Request(O+"/denuncia"),env);assert.equal(form.status,200);assert.equal(form.headers.get("referrer-policy"),"same-origin");
  assert.equal((await report({},"https://mal.example")).status,403);
@@ -320,7 +355,7 @@ test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo end
  const S="https://seguranca.empresa-teste.com.br",env=fixture({SITE_ORIGIN:S,SAAS_GH_CALLBACK_URL:O+"/saas"}),orders=executor(t,env);
  const at=(base,path,o={})=>worker.fetch(new Request(base+path,{redirect:"manual",...o}),env);
  const home=await at(S,"/"),html=await home.text();assert.equal(home.status,200);assert.ok(html.includes("Criar conta grátis")&&html.includes('rel="canonical" href="'+S+'/"'));
- assert.ok(html.includes("<small>1 auditoria grátis por semana, sem cartão.</small>"));assert.ok(!html.includes("${"),"a página não pode mostrar código do template");
+ assert.ok(html.includes("<small>1 auditoria grátis por mês, sem cartão.</small>"));assert.ok(!html.includes("${"),"a página não pode mostrar código do template");
  assert.ok(html.includes('href="/saas#plano-pro"')&&html.includes('href="/saas#plano-agency"'),"o plano escolhido segue até o cadastro");
  assert.ok(!(await (await at(O,"/")).text()).includes("Criar conta grátis"));
  for(const [p,m] of [["/","GET"],["/api/login","POST"],["/saas?x=1","GET"]]){const r=await at(S.replace("https:","http:"),p,{method:m});assert.equal(r.status,301);assert.equal(r.headers.get("location"),S+p)}

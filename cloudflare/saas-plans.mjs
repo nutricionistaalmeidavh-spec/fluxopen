@@ -2,10 +2,12 @@
 // incidents and collectors stay available in every plan. Billing is optional: MP_ACCESS_TOKEN sells one month at a
 // time by Pix or card; self-hosted installs may use Asaas subscriptions instead.
 import {q,now,fail,batch,equal} from "./saas-core.mjs";
+// quick: observes only, up to 2 minutes. full: with active tests, up to 5 minutes. Quick audits started by the
+// schedule are limited by sites and frequency, never by quickPerMonth.
 export const PLANS={
- core:{name:"Grátis",price:0,domains:1,scansPerWeek:1,active:false,schedule:null,aiPerDay:10},
- pro:{name:"Pro",price:39.90,domains:5,scansPerMonth:40,active:true,schedule:"weekly",aiPerDay:100},
- agency:{name:"Agência",price:119.90,domains:25,scansPerMonth:250,active:true,schedule:"daily",aiPerDay:400}
+ core:{name:"Grátis",price:0,domains:1,quickPerMonth:1,fullPerMonth:0,checks:8,active:false,schedule:null,dailySites:0,aiPerDay:10},
+ pro:{name:"Pro",price:39.90,domains:5,quickPerMonth:20,fullPerMonth:10,checks:11,active:true,schedule:"weekly",dailySites:0,aiPerDay:100},
+ agency:{name:"Agência",price:119.90,domains:25,quickPerMonth:100,fullPerMonth:50,checks:11,active:true,schedule:"daily",dailySites:5,aiPerDay:400}
 };
 const order=["core","pro","agency"];
 export async function entitlement(env,w){
@@ -16,12 +18,13 @@ export async function entitlement(env,w){
  return {id,...PLANS[id],until:id!=="core"&&id===active?paid.plan_until:null};
 }
 export function monthStart(t=now()){const d=new Date(t*1000);return Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000);}
+export const FREE_WINDOW=30*86400;
 export async function planUsage(env,w){
- const s=await q(env,"SELECT COUNT(*) AS n,COUNT(DISTINCT asset_id) AS d FROM saas_scans WHERE workspace_id=? AND created>=? AND status<>'rejected'",w,monthStart()).first();
- // An audit that failed to run does not use the free weekly allowance.
- const week=await q(env,"SELECT COUNT(*) AS n,MAX(created) AS last FROM saas_scans WHERE workspace_id=? AND created>? AND status NOT IN ('rejected','failed')",w,now()-7*86400).first();
+ const s=await q(env,"SELECT SUM(s.mode='active') AS full,SUM(s.mode='passive' AND r.scan_id IS NULL) AS quick,COUNT(DISTINCT s.asset_id) AS d FROM saas_scans s LEFT JOIN authorization_records r ON r.scan_id=s.id AND r.source='schedule' WHERE s.workspace_id=? AND s.created>=? AND s.status<>'rejected'",w,monthStart()).first();
+ // Free plan: 30 days since the last audit. One that failed to run does not use the allowance.
+ const free=await q(env,"SELECT COUNT(*) AS n,MAX(created) AS last FROM saas_scans WHERE workspace_id=? AND created>? AND status NOT IN ('rejected','failed')",w,now()-FREE_WINDOW).first();
  const a=await q(env,"SELECT n FROM saas_ai_usage WHERE workspace_id=? AND day=?",w,new Date().toISOString().slice(0,10)).first();
- return {scansThisWeek:Number(week.n),nextFree:week.last?Number(week.last)+7*86400:null,scansThisMonth:Number(s.n),domainsThisMonth:Number(s.d),aiToday:Number(a?.n||0)};
+ return {quickThisMonth:Number(s.quick||0),fullThisMonth:Number(s.full||0),freeUsed:Number(free.n),nextFree:free.last?Number(free.last)+FREE_WINDOW:null,domainsThisMonth:Number(s.d),aiToday:Number(a?.n||0)};
 }
 const mp=env=>!!env.MP_ACCESS_TOKEN;
 export const billingProvider=env=>mp(env)?"mercadopago":env.ASAAS_API_KEY&&env.ASAAS_WEBHOOK_TOKEN?"asaas":null;

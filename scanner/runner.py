@@ -4,9 +4,14 @@ import json
 import os
 import re
 import shutil
+import signal
+import socket
+import ssl
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -51,14 +56,18 @@ def zap_plan(target, root):
                     "parameters": {"failOnError": True, "failOnWarning": False, "progressToStdout": True}},
             "jobs": [
                 {"type": "passiveScan-config", "parameters": {"maxAlertsPerRule": 1, "scanOnlyInScope": True, "enableTags": False}},
-                {"type": "spider", "parameters": {"context": "site", "maxDuration": 2, "maxDepth": 4, "threadCount": 1,
+                {"type": "spider", "parameters": {"context": "site", "maxDuration": 1, "maxDepth": 4, "threadCount": 1,
                                                   "processForm": True, "postForm": False}},
-                {"type": "activeScan", "parameters": {"context": "site", "maxRuleDurationInMins": 4, "maxScanDurationInMins": 8,
+                {"type": "activeScan", "parameters": {"context": "site", "maxRuleDurationInMins": 2, "maxScanDurationInMins": 3,
                                                       "delayInMs": 200, "threadPerHost": 1, "addQueryParam": False},
                  "policyDefinition": {"defaultStrength": "low", "defaultThreshold": "off",
                                       "rules": [{"id": rule, "strength": "low", "threshold": "medium"} for rule in ZAP_ACTIVE_RULES]}},
                 {"type": "report", "parameters": {"template": "traditional-json", "reportDir": str(root),
                                                   "reportFile": "zap-ativo.json"}}]}
+
+# Private executor: every check runs at the same time and the whole audit stops at this many seconds.
+BUDGET = {"passive": 105, "active": 285}
+AFTER = {"versoes": "httpx", "subdominios": "subfinder"}
 
 def command(tool, target, host):
     """Arguments are lists, never shells; scope remains the single input host."""
@@ -69,19 +78,19 @@ def command(tool, target, host):
                  " -config globalexcludeurl.url_list.url(0).description=blindora"
                  " -config globalexcludeurl.url_list.url(0).enabled=true")
         return ["zap-baseline.py", "-t", target, "-m", "1", "-I",
-                "-J", "zap.json", "-r", "zap.html", "--autooff", "-z", quiet]
+                "-J", "zap.json", "-r", "zap.html", "-T", "1", "--autooff", "-z", quiet]
     if tool == "nuclei":
         return ["-u", target, "-jsonl", "-o", "/out/nuclei.jsonl", "-rl", "2",
                 "-c", "1", "-timeout", "8", "-retries", "0", "-ni", "-dut",
                 "-etags", "dos,stress,fuzz,intrusive", "-duc", "-severity", "medium,high,critical"] + [
                     part for folder in NUCLEI_FOLDERS for part in ("-t", "/out/nuclei-templates/" + folder)]
     if tool == "subfinder":
-        return ["-d", host, "-silent", "-o", "/out/subfinder.txt"]
+        return ["-d", host, "-silent", "-max-time", "1", "-o", "/out/subfinder.txt"]
     if tool == "httpx":
         return ["-u", target, "-json", "-silent", "-td", "-o", "/out/httpx.jsonl"]
     if tool == "katana":
         return ["-u", target, "-d", "1", "-rl", "2", "-c", "1", "-silent",
-                "-jsonl", "-fs", "fqdn", "-o", "/out/katana.jsonl"]
+                "-jsonl", "-fs", "fqdn", "-ct", "45s", "-cos", ZAP_EXCLUDE, "-o", "/out/katana.jsonl"]
     if tool == "ffuf":
         return ["ffuf", "-u", target.rstrip("/") + "/FUZZ",
                 "-w", "/out/wordlist.txt", "-rate", "2", "-t", "1",
@@ -151,12 +160,12 @@ def prepare_templates(root):
         shutil.rmtree(target, ignore_errors=True)
         target.symlink_to(baked)
 
-def exploited_templates(root, prefix):
-    """Older CVEs known to be exploited in real attacks (CISA KEV tag). Recent years already run in full."""
+def exploited_templates(root, prefix, recent=False):
+    """CVEs known to be exploited in real attacks (CISA KEV tag). Recent years are optional: they also run in full."""
     base = root / "nuclei-templates"
     chosen = []
     for path in sorted((base / "http" / "cves").glob("*/*.yaml")):
-        if "http/cves/" + path.parent.name in NUCLEI_FOLDERS:
+        if not recent and "http/cves/" + path.parent.name in NUCLEI_FOLDERS:
             continue
         if re.search(r"(?m)^\s*tags:.*\bkev\b", path.read_text(errors="replace")):
             chosen.append(prefix + "/nuclei-templates/" + path.relative_to(base).as_posix())
@@ -402,7 +411,116 @@ def internal(tool, target, host, root):
     (root / (tool + ".json")).write_text(json.dumps(findings, ensure_ascii=False))
     return status, notes
 
-def execute(tool, target, host, root, native=False, env=None):
+def run_limited(command_line, cwd, env, timeout):
+    """Stop the whole process group: ZAP and testssl start children that would survive a simple timeout."""
+    process = subprocess.Popen(command_line, cwd=cwd, env=env, text=True, errors="replace", start_new_session=True,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        output, _ = process.communicate(timeout=max(1, timeout))
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(command_line, process.returncode, output)
+
+def execute_nuclei(target, host, root, env, limit):
+    """Flaws exploited in real attacks first, then the rest until the time ends."""
+    began, log, status, partial = time.time(), "", "ok", False
+    result_file = root / "nuclei.jsonl"
+    result_file.write_text("")
+    try:
+        prepare_templates(root)
+        base = native_args("nuclei", target, host, root)
+        first = base.index("-t")
+        first_pass = base[:first] + exploited_templates(root, str(root), recent=True)
+        # The second pass skips what the first one already tested.
+        rest = list(base)
+        rest[rest.index("-etags") + 1] += ",kev"
+        for number, args in enumerate((first_pass, rest)):
+            part = root / ("nuclei-" + str(number) + ".jsonl")
+            args = [str(part) if x == str(result_file) else x for x in args]
+            try:
+                result = run_limited(args, root, env, limit - (time.time() - began))
+                log = result.stdout[-60000:]
+                if re.search(r"no templates provided|Could not run nuclei", log, re.I):
+                    status = "error"
+                elif result.returncode and status == "ok":
+                    status = "warning"
+            except subprocess.TimeoutExpired:
+                partial, status = True, "warning" if status == "ok" else status
+            finally:
+                if part.exists():
+                    with result_file.open("a") as out:
+                        out.write(part.read_text(errors="replace"))
+            if partial or status == "error":
+                break
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return dict(tool="nuclei", status="error", seconds=round(time.time() - began, 1), excerpt="Falha ao iniciar: " + str(exc)[:400])
+    note = "Parou no limite de tempo. As falhas mais exploradas foram testadas primeiro.\n" if partial else ""
+    return dict(tool="nuclei", status=status, partial=partial, seconds=round(time.time() - began, 1),
+                excerpt=note + excerpt(root, "nuclei", log))
+
+# testssl repeats its preparation in every run, but five short runs together take a third of the time of a full one.
+TESTSSL_PARTS = (["-p"], ["-H", "-I", "-T"], ["--BB"], ["-O", "-F", "-D", "-J", "-W"], ["-R", "-C", "-B", "-A", "-L", "-WS", "-4"])
+
+def certificate(host, port=443, now=None):
+    """What a visitor's browser would complain about."""
+    def row(rule, severity, text):
+        return [{"id": rule, "severity": severity, "finding": text}]
+    try:
+        with socket.create_connection((host, port), timeout=10) as raw:
+            with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as secure:
+                left = (ssl.cert_time_to_seconds(secure.getpeercert()["notAfter"]) - (now or time.time())) / 86400
+    except ssl.SSLCertVerificationError as exc:
+        if exc.verify_code == 10:
+            return row("cert_expirationStatus", "CRITICAL", "Certificado vencido")
+        if exc.verify_code == 62:
+            return row("cert_trust", "HIGH", "O certificado não corresponde ao endereço do site")
+        return row("cert_chain_of_trust", "HIGH", "O navegador não confia no certificado: " + str(exc.verify_message)[:120])
+    if left < 14:
+        return row("cert_expirationStatus", "HIGH", "O certificado vence em " + str(int(left)) + " dia(s)")
+    return row("cert_expirationStatus", "OK", "Certificado válido por mais " + str(int(left)) + " dias")
+
+def execute_testssl(target, host, root, env, limit):
+    began = time.time()
+
+    def part(number):
+        path = root / ("testssl-" + str(number) + ".json")
+        # One address is enough: sites behind a CDN publish several identical ones.
+        args = ["testssl.sh", "--ip", "one", *TESTSSL_PARTS[number], "--quiet", "--color", "0", "--jsonfile", str(path), target]
+        finished = True
+        try:
+            run_limited(args, root, env, limit - (time.time() - began))
+        except subprocess.TimeoutExpired:
+            finished = False
+        try:
+            text = path.read_text(errors="replace").strip()
+        except OSError:
+            return [], False
+        for candidate in (text, text.rstrip(",") + "]"):  # An interrupted run leaves the list open.
+            try:
+                return [x for x in json.loads(candidate) if isinstance(x, dict)], finished
+            except ValueError:
+                pass
+        return [], False
+    rows, finished = [], True
+    try:
+        rows += certificate(host, urlsplit(target).port or 443)
+    except (OSError, ValueError, KeyError):
+        finished = False
+    with ThreadPoolExecutor(len(TESTSSL_PARTS)) as pool:
+        for items, complete in pool.map(part, range(len(TESTSSL_PARTS))):
+            rows += [x for x in items if x.get("id") not in ("service", "pre_128cipher", "scanTime")]
+            finished = finished and complete
+    (root / "testssl.json").write_text(json.dumps({"scanResult": [{"targetHost": host, "checks": rows}]}, ensure_ascii=False))
+    note = "" if finished else "Parte da conferência não terminou.\n"
+    return dict(tool="testssl", status="ok" if finished else "warning" if rows else "error", partial=not finished,
+                seconds=round(time.time() - began, 1), excerpt=note + excerpt(root, "testssl", ""))
+
+def execute(tool, target, host, root, native=False, env=None, limit=None):
+    """limit: seconds left in the audit (private executor)."""
+    if tool == "nuclei" and limit:
+        return execute_nuclei(target, host, root, env, limit)
     began = time.time()
     if tool in INTERNAL:
         try:
@@ -412,6 +530,8 @@ def execute(tool, target, host, root, native=False, env=None):
         return dict(tool=tool, status=status, seconds=round(time.time() - began, 1), excerpt=notes[:8000])
     if tool == "testssl" and urlsplit(target).scheme != "https":
         return dict(tool=tool, status="skipped", seconds=0, excerpt="TLS não se aplica a uma URL HTTP.")
+    if tool == "testssl" and limit:
+        return execute_testssl(target, host, root, env, limit)
     if tool == "sqlmap" and not urlsplit(target).query:
         return dict(tool=tool, status="skipped", seconds=0,
                     excerpt="Sem parâmetro de query na URL. SQLmap não tentará descobrir formulários ou outras URLs.")
@@ -422,7 +542,10 @@ def execute(tool, target, host, root, native=False, env=None):
                         else docker_args(tool, root) + command(tool, target, host))
         if tool == "nuclei":
             command_line += exploited_templates(root, str(root) if native else "/out")
-        result = subprocess.run(command_line, cwd=root if native else ROOT, env=env, text=True,
+        if limit:
+            result = run_limited(command_line, root, env, min(limit, NATIVE_TIMEOUTS.get(tool, TIMEOUTS[tool])))
+        else:
+            result = subprocess.run(command_line, cwd=root if native else ROOT, env=env, text=True,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=NATIVE_TIMEOUTS.get(tool, TIMEOUTS[tool]) if native else TIMEOUTS[tool], check=False, errors="replace")
         log = result.stdout[-60000:]
@@ -466,7 +589,37 @@ def report_status(modules):
     return "completed"
 
 
-def audit(manifest, output, native=False, env=None, resolve=True):
+def run_together(manifest, output, env, resolve, seconds):
+    """All checks at once. Whatever is not ready when the time ends is reported as not concluded."""
+    from security import normalize_target
+    end = time.time() + seconds
+    url, tools = manifest["url"], manifest["tools"]
+    host, results, done = urlsplit(url).hostname, {}, {tool: threading.Event() for tool in tools}
+
+    def work(tool):
+        began = time.time()
+        try:
+            if AFTER.get(tool) in done:
+                done[AFTER[tool]].wait(max(0, end - time.time()))
+            if resolve:
+                normalize_target(url, resolve=True)
+            # What others wait for finishes earlier, leaving time for the dependent check.
+            margin = 25 if tool in AFTER.values() else 0
+            results[tool] = execute(tool, url, host, output, native=True, env=env, limit=max(1, end - margin - time.time()))
+        except Exception as exc:  # One broken check never hides the others.
+            results[tool] = dict(tool=tool, status="error", seconds=round(time.time() - began, 1),
+                                 excerpt=str(exc)[:400] if isinstance(exc, ValueError) else "Falha: " + type(exc).__name__)
+        finally:
+            done[tool].set()
+    for tool in tools:
+        threading.Thread(target=work, args=(tool,), daemon=True).start()
+    for tool in tools:
+        done[tool].wait(max(0, end + 5 - time.time()))
+    late = dict(status="error", partial=True, seconds=seconds, excerpt="Tempo limite atingido antes do resultado.")
+    return [results.get(tool) or dict(late, tool=tool) for tool in tools]
+
+
+def audit(manifest, output, native=False, env=None, resolve=True, together=False):
     """Run every selected tool once and return the normalized report."""
     from security import normalize_target
     report = {"id": manifest["id"], "url": manifest["url"], "mode": manifest["mode"],
@@ -474,15 +627,19 @@ def audit(manifest, output, native=False, env=None, resolve=True):
               "modules": [], "findings": []}
     host = urlsplit(manifest["url"]).hostname
     try:
-        for tool in manifest["tools"]:
+        ready = run_together(manifest, output, env, resolve, BUDGET[manifest["mode"]]) if together else None
+        for index, tool in enumerate(manifest["tools"]):
             # Repeat DNS check to limit stale resolver data before every tool.
             try:
-                if resolve:
-                    normalize_target(manifest["url"], resolve=True)
-                result = execute(tool, manifest["url"], host, output, native=native, env=env)
+                if ready:
+                    result = ready[index]
+                else:
+                    if resolve:
+                        normalize_target(manifest["url"], resolve=True)
+                    result = execute(tool, manifest["url"], host, output, native=native, env=env)
             except ValueError as exc:
                 result = dict(tool=tool, status="error", seconds=0, excerpt=str(exc))
-            if result.pop("partial", False) or result["status"] in ("ok", "warning"):
+            if result.get("partial") or result["status"] in ("ok", "warning"):
                 report["findings"].extend(normalize_findings(tool, output))
                 inventory = normalize_inventory(tool, output, host)
                 if inventory:
