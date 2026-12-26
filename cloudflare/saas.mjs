@@ -7,6 +7,7 @@ import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,canc
 import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
 import {assistant} from "./saas-ai.mjs";
 import {executorUrl} from "./executor.mjs";
+import {isSite} from "./site.mjs";
 import {readDeclaration,saveDeclaration,accountBlocked,requestActive,adminTrust,decideActive,authorizationFile,setBlock,closeReport} from "./saas-trust.mjs";
 import {termsPage,privacyPage} from "./legal.mjs";
 export {termsPage,privacyPage};
@@ -260,7 +261,7 @@ export async function handleSaas(req,env,adminAuth){
   const githubFlow=path.match(/^github\/(start|finish|select)$/);
   if(githubFlow&&method==="POST"){
    if(user.role!=="owner")fail(403,"Apenas responsável");
-   if(env.SAAS_GH_CALLBACK_URL!==new URL("/saas",req.url).href)fail(503,"Configure a URL de autorização GitHub deste ambiente");
+   if(!isSite(env,new URL(req.url))&&env.SAAS_GH_CALLBACK_URL!==new URL("/saas",req.url).href)fail(503,"Configure a URL de autorização GitHub deste ambiente");
    const data=await body(req),action=githubFlow[1];
    if(action!=="finish"){
     if(!/^[a-f0-9-]{36}$/.test(data.projectId||""))fail(422,"Projeto inválido");
@@ -313,7 +314,7 @@ export async function handleSaas(req,env,adminAuth){
   if(scan){
    const [,pid,sid,html]=scan;await project(env,user,pid);
    if(!sid&&method==="GET")return json(await listScans(env,user,pid));
-   if(!sid&&method==="POST")return json(await startScan(env,user,pid,await body(req),{origin:new URL(req.url).origin,ensureDomain}),201);
+   if(!sid&&method==="POST")return json(await startScan(env,user,pid,await body(req),{origin:env.PUBLIC_ORIGIN||new URL(req.url).origin,ensureDomain}),201);
    if(sid&&method==="GET"){
     const r=await scanReport(env,user,pid,sid,html?"html":"json");
     if(!html)return json(r.report);
