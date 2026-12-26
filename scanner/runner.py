@@ -63,8 +63,12 @@ def zap_plan(target, root):
 def command(tool, target, host):
     """Arguments are lists, never shells; scope remains the single input host."""
     if tool == "zap":
+        # The conservative audit only observes: no form is submitted by POST and no link that changes data is opened.
+        quiet = ("-config spider.postform=false -config globalexcludeurl.url_list.url(0).regex=" + ZAP_EXCLUDE +
+                 " -config globalexcludeurl.url_list.url(0).description=blindora"
+                 " -config globalexcludeurl.url_list.url(0).enabled=true")
         return ["zap-baseline.py", "-t", target, "-m", "1", "-I",
-                "-J", "zap.json", "-r", "zap.html"]
+                "-J", "zap.json", "-r", "zap.html", "-z", quiet]
     if tool == "nuclei":
         return ["-u", target, "-jsonl", "-o", "/out/nuclei.jsonl", "-rl", "2",
                 "-c", "1", "-timeout", "8", "-retries", "0", "-ni", "-dut",
