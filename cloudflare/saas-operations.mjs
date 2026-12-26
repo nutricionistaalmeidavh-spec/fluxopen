@@ -74,10 +74,13 @@ export async function setPlan(env,b){
 export async function listOrganizations(env){
  const rows=(await q(env,`SELECT w.id,w.name,w.created,COALESCE(p.plan,'core') AS plan,
  (SELECT COUNT(*) FROM saas_users u WHERE u.workspace_id=w.id) AS members,
- (SELECT COUNT(*) FROM saas_projects j WHERE j.workspace_id=w.id) AS projects
+ (SELECT u.email FROM saas_users u WHERE u.workspace_id=w.id AND u.role='owner' ORDER BY u.created,u.id LIMIT 1) AS email,
+ (SELECT COUNT(*) FROM saas_projects j WHERE j.workspace_id=w.id) AS projects,
+ (SELECT json_group_array(json_object('id',j.id,'name',j.name)) FROM saas_projects j WHERE j.workspace_id=w.id) AS project_list
  FROM saas_workspaces w LEFT JOIN saas_commercial_plans p ON p.workspace_id=w.id
- ORDER BY w.created DESC,w.id LIMIT 200`).all()).results;
- return rows;
+ ORDER BY w.created DESC,w.id LIMIT 1000`).all()).results;
+ // The owner picks customers and projects by name, so the list carries what the selects need.
+ return rows.map(row=>({...row,project_list:JSON.parse(row.project_list||"[]")}));
 }
 
 export async function billingView(env,w){
