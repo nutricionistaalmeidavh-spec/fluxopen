@@ -24,6 +24,7 @@ const CONSERVATIVE = new Set(["zap","subfinder","httpx","katana","testssl"]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BASE_HEADERS = {
+  "Strict-Transport-Security": "max-age=31536000",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -306,6 +307,7 @@ export default {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
       const site=siteOrigin(env),onSite=isSite(env,url);
+      if(site&&url.protocol==="http:"&&url.host===new URL(site).host)return new Response(null,{status:301,headers:{...BASE_HEADERS,Location:site+path+url.search}});
       if(site&&method==="GET"&&(onSite?path==="/blindora":["/blindora","/denuncia","/termos","/privacidade"].includes(path)))return new Response(null,{status:302,headers:{...BASE_HEADERS,Location:site+(path==="/blindora"?"/":path)}});
       // The customer address never exposes the owner's panel or its API.
       if(onSite&&path.startsWith("/api/")&&!path.startsWith("/api/saas/"))fail(404,"Rota não encontrada");

@@ -289,6 +289,8 @@ test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo end
  const at=(base,path,o={})=>worker.fetch(new Request(base+path,{redirect:"manual",...o}),env);
  const home=await at(S,"/"),html=await home.text();assert.equal(home.status,200);assert.ok(html.includes("Criar conta grátis")&&html.includes('rel="canonical" href="'+S+'/"'));
  assert.ok(!(await (await at(O,"/")).text()).includes("Criar conta grátis"));
+ for(const [p,m] of [["/","GET"],["/api/login","POST"],["/saas?x=1","GET"]]){const r=await at(S.replace("https:","http:"),p,{method:m});assert.equal(r.status,301);assert.equal(r.headers.get("location"),S+p)}
+ assert.match(home.headers.get("strict-transport-security"),/max-age/);
  for(const [b,p,to] of [[O,"/blindora",S+"/"],[O,"/termos",S+"/termos"],[S,"/blindora",S+"/"]])assert.equal((await at(b,p)).headers.get("location"),to);
  for(const p of ["/api/session","/api/targets"])assert.equal((await at(S,p)).status,404,p);
  assert.equal((await at(S,"/api/login",{method:"POST",body:"{}"})).status,404);
