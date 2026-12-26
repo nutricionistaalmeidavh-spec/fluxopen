@@ -1,5 +1,6 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
+import {landingPage,landingFont,LANDING_CSP} from "./landing.mjs";
 import {syncSubscriptions} from "./saas-plans.mjs";
 import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
 import {finishScan} from "./saas-scans.mjs";
@@ -301,6 +302,8 @@ export default {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
       if(path==="/saas"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(SAAS_HTML);}
+      if(path==="/blindora"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
+      if(path==="/blindora/fonte.woff2"&&method==="GET")return landingFont(BASE_HEADERS);
       if(path==="/termos"&&method==="GET")return content(termsPage(env));
       if(path==="/privacidade"&&method==="GET")return content(privacyPage(env));
       if(path==="/.well-known/blindora-executor.json"&&method==="GET"){if(!executorUrl(env))fail(404,"Rota não encontrada");return json(await publicKey(env));}

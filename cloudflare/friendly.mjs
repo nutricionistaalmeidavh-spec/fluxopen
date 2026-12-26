@@ -6,7 +6,7 @@ export {friendlyReportFilename};
  * Old D1 reports are interpreted at READ time, without modifying their signed originals.
  * Do not equate passive scanner warnings with confirmed exploitable vulnerabilities.
  */
-const KNOWLEDGE={
+export const KNOWLEDGE={
   zap_10035:{title:"Proteção HTTPS pode ser reforçada (HSTS)",priority:"alta",
     description:"O navegador não recebe uma instrução para continuar utilizando conexões HTTPS nas próximas visitas.",
     impact:"Sem essa proteção adicional, uma tentativa de acesso por HTTP pode ficar menos protegida em algumas situações.",

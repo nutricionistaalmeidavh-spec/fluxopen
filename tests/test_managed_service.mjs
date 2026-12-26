@@ -220,3 +220,12 @@ test("nenhum fetch usa opção recusada pelo Cloudflare Workers",async()=>{
  const {readdirSync,readFileSync}=await import("node:fs"),dir=new URL("../cloudflare/",import.meta.url);
  for(const f of readdirSync(dir).filter(f=>f.endsWith(".mjs")))assert.ok(!/redirect:\s*["']error["']/.test(readFileSync(new URL(f,dir),"utf8")),f);
 });
+test("página de venda: preços do produto, dados da empresa e cadastro só quando aberto",async()=>{
+ const env=fixture({LEGAL_NAME:"Empresa <b>",LEGAL_DOCUMENT:"CNPJ 00",LEGAL_EMAIL:"oi@e.com"}),on=await call(env,"/blindora");
+ assert.equal(on.status,200);assert.match(on.j,/39,90/);assert.match(on.j,/119,90/);assert.ok(on.j.includes("Empresa &lt;b&gt;, CNPJ 00"));assert.ok(on.j.includes('href="/saas#criar-conta"'));assert.ok(!on.j.includes("undefined"));
+ assert.ok(!on.headers.get("content-security-policy").includes("script-src"));
+ const off=await call({...env,SAAS_SIGNUP:undefined},"/blindora");assert.ok(!off.j.includes("#criar-conta"));assert.ok(off.j.includes("wa.me"));
+ assert.equal((await call(env,"/blindora/fonte.woff2")).headers.get("content-type"),"font/woff2");
+ for(const p of ["/termos","/privacidade"])assert.ok((await call(env,p)).j.includes("CNPJ 00"));
+ assert.equal((await call({...env,SAAS_ENABLED:"0"},"/blindora")).status,404);
+});
