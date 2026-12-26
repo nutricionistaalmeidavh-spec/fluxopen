@@ -328,6 +328,18 @@ test("painel: fonte própria liberada, guia igual ao relatório e nenhum id repe
  const ids=[...SAAS_HTML.split("<script>")[0].matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  assert.equal(SAAS_HTML.split('<a href="/">Painel administrativo</a>').length,2);
 });
+test("achados: todo alerta chega ao dono em português, sem sigla nem título da ferramenta",async()=>{
+ const {guideData,SUBJECTS,subjectOf}=await import("../cloudflare/panel-guide.mjs");
+ const say=(tool,rule_id,title)=>subjectOf({tool,rule_id,title},SUBJECTS).title;
+ for(const [args,title] of [
+  [["zap","10020","Missing Anti-clickjacking Header"],/dentro de outro/],[["zap","10011","Cookie Without Secure Flag"],/identificação do visitante/],
+  [["zap","10021","X-Content-Type-Options Header Missing"],/instrução de proteção/],[["zap","10036","Server Leaks Version Information"],/detalhes de como foi feito/],
+  [["zap","10055","CSP: Wildcard Directive"],/regra que limita/],[["zap","10003","Vulnerable JS Library"],/falha conhecida/],[["zap","10098","Cross-Domain Misconfiguration"],/Outros sites/],
+  [["testssl","cert_expirationStatus","cert_expirationStatus"],/certificado/],[["testssl","SWEET32","SWEET32"],/conexão segura/],
+  [["nuclei","CVE-2024-1234","WordPress plugin XSS"],/falha conhecida/],[["nuclei","git-config","Git Configuration - Detect"],/arquivo ou página interna/],[["nuclei","grafana-default-login","Grafana Default Login"],/senha de fábrica/],
+  [["testssl","heartbleed","heartbleed"],/falha conhecida/],[["zap","10062","PII Disclosure"],/arquivo ou página interna/],[["nuclei","generic-tokens","Generic Tokens Leak"],/arquivo ou página interna/],[["nuclei","missing-x","Some Misconfiguration"],/ponto técnico/],[["gitleaks","aws-key","AWS key"],/senha ou chave/],[["outra","x","Something new"],/ponto técnico/]])assert.match(say(...args),title,args.join(" "));
+ for(const t of [...SUBJECTS,...Object.values(guideData())]){assert.ok(t.title&&t.plain);assert.doesNotMatch(t.title+" "+t.plain,/\b(?:CSP|HSTS|TLS|SRI|CSRF|COEP|CORS|XSS|DNS|HTTPS?|header|cookie|cache|scanner)\b/i,t.title)}
+});
 test("one password rule: ten characters and nothing that is easy to guess",async()=>{
  const {weakPassword}=await import("../cloudflare/password.mjs");
  for(const p of ["curta","senha12345","Fl4mengo2026!","1234567890","qwertyuiop","brasilbrasil1","P@ssw0rd123","aaaaaaaaaa1"])assert.ok(weakPassword(p),p);

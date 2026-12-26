@@ -89,7 +89,7 @@ test("FluxOpen Workspace: login, project, asset and finding import through real 
   await page.locator("#reportFile").setInputFiles({name:"report.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({modules:[{tool:"trivy",status:"completed",findings:1}],batches:[{findings:[{tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"}]}]}))});
   await page.locator("#importForm button").click();
   await open(page,"achados");await page.locator("#findings").getByText(/Dependency alert/).waitFor();
-  await open(page,"inicio");await page.locator("#agora h2").getByText("Dependency alert").waitFor();
+  await open(page,"inicio");await page.locator("#agora h2").getByText("Um programa do site tem uma falha conhecida").waitFor();
   await open(page,"coletores");
   await page.locator("#securityName").fill("Sensor E2E");
   await page.locator("#securitySource").selectOption("suricata");
@@ -157,10 +157,13 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.getByRole("button",{name:"Ver resultado"}).click();await page.locator("#scans").getByText(/1 alerta/).waitFor();
   await open(page,"achados");await page.locator("#findings").getByText("Média").waitFor();
   // The block, the number and the first card come from the same finding, with the priority used by the report.
-  await open(page,"inicio");await page.locator("#agora").getByText("Falta limitar scripts de fora").waitFor();
+  await open(page,"inicio");await page.locator("#agora").getByText("O site não limita quais códigos podem rodar nele").waitFor();
   assert.equal(await page.locator("#numero").textContent(),"1");assert.equal(await page.locator(".placa.fora").count(),1);assert.equal(await page.locator(".placa.vazia").count(),0);
   await page.getByRole("link",{name:"Ver como corrigir"}).click();await page.locator("#problema").getByText("Corrija primeiro").waitFor();
-  await page.getByRole("button",{name:"Corrigido",exact:true}).click();await page.locator(".placa.espera").waitFor({state:"attached"});
+  assert.equal(await page.locator("#problema .raw").isVisible(),false);assert.ok(!/CSP|Header|zap/i.test(await page.locator("#problema h1, #problema .risco").allInnerTexts().then(x=>x.join(" "))));
+  assert.match(await page.getByRole("link",{name:"Enviar pelo WhatsApp"}).getAttribute("href"),/^https:\/\/wa\.me\/\?text=Ol%C3%A1.*padaria-aurora/);
+  if(process.env.SHOTS){await page.waitForTimeout(900);await page.screenshot({path:process.env.SHOTS+"/problema.png",fullPage:true});await page.setViewportSize({width:1280,height:900});await page.waitForTimeout(500);await page.screenshot({path:process.env.SHOTS+"/problema-d.png"});await page.setViewportSize({width:390,height:844})}
+  await page.getByRole("button",{name:"Já foi corrigido"}).click();await page.locator(".placa.espera").waitFor({state:"attached"});
   assert.equal(await page.locator(".placa.fora").count(),0);await page.locator("#agora").getByText("Você marcou as correções").waitFor();
   await open(page,"ajuda");await page.getByRole("button",{name:"Por onde eu começo?"}).click();await page.locator("#chat").getByText("Comece pelo cabeçalho CSP.").waitFor();
   if(process.env.SHOTS){

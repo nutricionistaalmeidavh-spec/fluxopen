@@ -69,10 +69,12 @@ section[data-tela].on{animation:sobe .6s var(--out)}
 .linha.grande{display:block;padding:15px 16px}.linha.grande strong{display:block;font-size:19px;letter-spacing:-.01em}.linha.grande>span:last-child{display:block;max-width:none;margin-top:3px;font-size:16px;font-weight:400;color:var(--soft);text-align:left}
 #avisoInicio .linha{min-height:52px;margin:-6px 0 26px}#avisoInicio .linha>span:last-child{font-weight:600;color:var(--brand)}
 .grupo{margin:32px 0 10px;font-size:19px}
-/* "A ferramenta diz / A Blindora diz", as shown on the sales page */
-.demo{margin:4px 0 0;padding:10px;border-radius:22px;background:var(--mist)}.demo .raw{padding:16px 18px;border-radius:13px 13px 0 0;background:var(--night)}.demo .raw p{margin:0;color:#a3b1c0;font-size:15.5px}.demo .raw code{display:block;margin-top:4px;color:#fff;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.demo .plain{padding:18px 18px 20px;border-radius:0 0 13px 13px;background:#fff}.demo .plain .diz{margin:0 0 10px;font-size:15.5px}.demo .plain p:last-child{margin-bottom:0}
-#problema h1{margin:0 0 12px;font-size:31px;line-height:1.08;letter-spacing:-.03em}
-.recado{margin:18px 0 0;padding:18px;border-radius:18px;background:var(--mist)}.recado h2{font-size:19px;letter-spacing:-.01em}.recado p{margin:12px 0 0;padding:16px 18px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 14px 26px -18px #1c2127}.recado button{width:100%;margin:12px 0 0;min-height:54px;background:var(--brand);color:#fff}.recado button:hover{background:var(--deep)}
+/* A problem: what can happen, who solves it, what to do now; the technical part stays folded */
+#problema h1{margin:0;font-size:31px;line-height:1.08;letter-spacing:-.03em}.onde{margin:8px 0 0}
+.risco{margin:24px 0 0}.risco h2,.recado h2{font-size:19px;letter-spacing:-.01em}.risco p{margin:6px 0 0;color:var(--ink);font-size:18px}.risco .calma{margin-top:10px;font-size:16px;color:var(--soft)}
+.recado{margin:24px 0 0;padding:18px;border-radius:18px;background:var(--mist)}.recado .dica{margin:4px 0 0}.recado .texto{margin:12px 0 0;padding:16px 18px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 14px 26px -18px #1c2127}.recado .botao,.recado button{width:100%;margin:12px 0 0;min-height:54px}
+.feito{width:100%;min-height:54px}
+.raw{margin:0 0 14px;padding:16px 18px;border-radius:13px;background:var(--night)}.raw p{margin:0;color:#a3b1c0;font-size:15.5px}.raw code{display:block;margin-top:4px;color:#fff;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .escolha{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;padding:10px;border-radius:18px;background:var(--mist)}.escolha button{min-height:54px;margin:0;padding:8px;border:2px solid #bcc9d7;background:#fff;color:var(--ink)}.escolha button:hover{border-color:var(--brand)}.escolha button[aria-pressed=true]{border-color:var(--deep);background:var(--deep);color:#fff}
 .urgente{position:relative;margin:22px 0 14px;padding:22px 20px 20px;border-radius:20px;background:var(--night);color:#fff;box-shadow:0 30px 50px -28px #05070a}.urgente h2{padding-left:28px}.urgente h2:before{content:"";position:absolute;left:20px;top:30px;width:14px;height:14px;border-radius:50%;background:#e5485a;box-shadow:0 0 0 4px #e5485a40}.urgente p{color:#ced7e1}.urgente .botao{width:100%;margin:10px 0 0;min-height:54px;border-color:var(--sun);background:var(--sun);color:#12161a}.urgente .botao:hover{background:#c6dcf4}
 .copia{margin:18px 0;padding:4px 18px 18px;border-radius:18px;background:var(--mist)}.copia dt{margin-top:14px;font-size:15.5px;color:var(--soft)}.copia dd{margin:4px 0 0;padding:12px 14px;border-radius:10px;background:#fff;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;user-select:all}.copia dl{margin:0}.copia dd button{display:flex;margin-top:10px;font-family:Bricolage,system-ui,sans-serif}
@@ -106,8 +108,8 @@ body[data-hero=menor] #placar{display:none}body[data-hero=menor] #hero{height:28
  #dock{position:relative;order:3;flex:none;margin:0 24px 0 0;padding:0 24px 22px;background:none}
  body:not(.dentro) #hero{padding-bottom:40px}
  #message{left:auto;right:32px;top:24px;width:520px}
- h1{font-size:52px}h2{font-size:32px}.chamada+h2{font-size:40px}.urgente h2{font-size:27px}.recado h2{font-size:19px}.botao.hot,button.hot{width:auto}
- #problema h1{font-size:40px}.demo{padding:14px}.demo .raw,.demo .plain{padding-left:30px;padding-right:30px}.demo .plain{padding-top:26px;padding-bottom:30px}.recado{padding:24px 30px 28px}.recado button,.urgente .botao{width:auto}
+ h1{font-size:52px}h2{font-size:32px}.chamada+h2{font-size:40px}.urgente h2{font-size:27px}.risco h2,.recado h2{font-size:19px}.botao.hot,button.hot{width:auto}
+ #problema h1{font-size:40px}.recado{padding:24px 30px 28px}.recado .botao,.recado button,.feito,.urgente .botao{width:auto}.recado button{margin-left:10px}
  .escolha{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}`;
