@@ -1,4 +1,5 @@
 // Self-service account: sign-up, password, team, export and deletion of the customer's own data.
+import {welcome} from "./saas-mail.mjs";
 import {q,now,fail,random,passwordHash,equal,batch,permit} from "./saas-core.mjs";
 import {TERMS_VERSION} from "./legal.mjs";
 import {weakPassword} from "./password.mjs";
@@ -15,6 +16,7 @@ export async function signup(env,req,{email,name,password,terms}){
   q(env,"INSERT INTO saas_users(id,workspace_id,email,salt,password_hash,role,created) VALUES(?,?,?,?,?,'owner',?)",u,w,email,salt,hash,t),
   q(env,"INSERT INTO saas_terms(user_id,version,accepted) VALUES(?,?,?)",u,TERMS_VERSION,t)
  ]);
+ await welcome(env,{id:u,workspace_id:w});
  return u;
 }
 async function confirmPassword(env,user,password){

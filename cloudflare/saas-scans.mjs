@@ -4,6 +4,7 @@ import {normalizeTarget,validateReport} from "./scope.mjs";
 import {dispatchAudit,executorUrl,HOSTED_PASSIVE,HOSTED_ACTIVE} from "./executor.mjs";
 import {entitlement,planUsage,FREE_WINDOW} from "./saas-plans.mjs";
 import {requireTrust,recordAudit,activeApproved} from "./saas-trust.mjs";
+import {notifyNews} from "./saas-mail.mjs";
 import {buildFriendlyReport,renderFriendlyHtml,friendlyReportFilename} from "./friendly.mjs";
 // Recurring audits repeat only the catalogued-flaw test, never injection or file guessing.
 const WEEK=7*86400,RETRY=600;
@@ -86,6 +87,9 @@ export async function finishScan(env,report,{ingest,createReport}){
  const created=await (await createReport(env,user,row.project_id,{assetId:row.asset_id,modules:report.modules.map(m=>({tool:m.tool,status:m.status,findings:counts[m.tool]||0}))})).json();
  for(let i=0;i<findings.length;i+=40)await ingest(env,user,row.project_id,{reportId:created.id,findings:findings.slice(i,i+40)});
  await q(env,"UPDATE saas_scans SET report_id=? WHERE id=?",created.id,report.id).run();
+ // Who started a manual audit is already looking at the panel.
+ if(await q(env,"SELECT scan_id FROM authorization_records WHERE scan_id=? AND source='schedule'",report.id).first())
+  await notifyNews(env,{workspace:row.workspace_id,project:row.project_id,report:created.id,host:new URL(row.url).hostname});
 }
 export async function setSchedule(env,user,pid,b){
  const asset=await webAsset(env,user,pid,b.assetId);

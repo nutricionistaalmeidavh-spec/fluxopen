@@ -157,6 +157,24 @@ test("planos: automática fora da cota, cota de completas, limite diário de sit
  const free=()=>api(env,`projects/${B.pid}/scans`,"POST",{assetId:B.asset.id,mode:"passive",authorized:true},b);
  assert.equal((await free()).status,429);env.SAAS_DAILY_FREE_LIMIT="1";assert.equal((await free()).status,201);
 });
+test("aviso por e-mail: só na automática, só o que é novo e só para quem confirmou",async t=>{
+ const env=fixture({LEGAL_EMAIL:"dono@artisys.dev"}),orders=executor(t,env),sent=[];env.SAAS_MAIL_SEND=async m=>{sent.push(m)};
+ const a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);assert.equal(sent[0].type,"verify");
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ const cron=async()=>{await env.DB.prepare("UPDATE saas_scan_schedules SET next_run=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
+ const news=()=>sent.filter(m=>m.type==="news");
+ await api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},a);await deliver(env,orders[0]);
+ await api(env,`projects/${pid}/schedule`,"POST",{assetId:asset.id,frequency:"weekly",authorized:true},a);
+ const extra=o=>report(o,{findings:[...report(o).findings,{tool:"testssl",rule_id:"cert_trust",severity:"high",title:"x",url:o.url,description:"d"}]});
+ await cron();await deliver(env,orders[1],extra(orders[1]));assert.equal(news().length,0);
+ assert.equal((await api(env,"email/verify/confirm","POST",{token:sent[0].token},a)).status,200);
+ await cron();await deliver(env,orders[2],extra(orders[2]));assert.equal(news().length,0);
+ const more=o=>{const r=extra(o);r.findings.push({tool:"testssl",rule_id:"ROBOT",severity:"high",title:"y",url:o.url,description:"d"});return r};
+ await cron();await deliver(env,orders[3],more(orders[3]));
+ assert.deepEqual(news(),[{type:"news",to:"a@e.com",host:"loja.empresa-teste.com.br",count:1,high:1}]);
+ await api(env,`projects/${pid}/active-request`,"POST",{assetId:asset.id,authorized:true},a);
+ assert.deepEqual(sent.at(-1),{type:"owner",to:"dono@artisys.dev",kind:"request",host:"loja.empresa-teste.com.br"});
+});
 test("auditoria ativa completa cabe no relatório e traz os achados novos em português",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
  await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();

@@ -300,6 +300,24 @@ test("optional billing is administrator controlled and isolated",async()=>{
  assert.equal((await (await req(env,"billing","GET",undefined,a)).json())[0].status,"paid");
 });
 
+test("native mail: signup confirmation, links, notices and no secret in the log",async t=>{
+ const {compose,mailEnabled}=await import("../cloudflare/saas-mail.mjs"),sent=[],logs=[];
+ const old=console.error;console.error=(...x)=>logs.push(x.join(" "));t.after(()=>{console.error=old});
+ const env=fixture();Object.assign(env,{SAAS_SIGNUP:"1",SITE_ORIGIN:"https://blindora.example.org",EMAIL_FROM:"contato@example.org",LEGAL_EMAIL:"dono@example.org",EMAIL:{send:async m=>{sent.push(m);return {messageId:"1"}}}});
+ const r=await req(env,"signup","POST",{name:"Ana",email:"ana@example.org",password:"cafe-azul-22",terms:true});assert.equal(r.status,201);
+ assert.equal(sent.length,1);const m=sent[0];
+ assert.deepEqual([m.to,m.from.email,m.replyTo],["ana@example.org","contato@example.org","dono@example.org"]);
+ const token=/#confirmar-email=([a-f0-9]{64})/.exec(m.text)[1];assert.ok(m.html.includes(token)&&m.text.includes("https://blindora.example.org/saas#"));
+ const a={cookie:r.headers.get("set-cookie").split(";")[0],csrf:(await r.json()).csrf};
+ const p=await (await req(env,"email/verify/confirm","POST",{token},a)).json();assert.deepEqual([p.verified,p.alerts],[true,true]);
+ assert.equal((await req(env,"recovery/request","POST",{email:"ana@example.org"})).status,200);assert.match(sent[1].text,/#nova-senha=[a-f0-9]{64}/);
+ // A mail failure never stops the signup, and neither address nor token reaches the log.
+ env.EMAIL.send=async()=>{throw Object.assign(Error("ana2@example.org"),{code:"E_RATE_LIMIT_EXCEEDED"})};
+ assert.equal((await req(env,"signup","POST",{name:"B",email:"ana2@example.org",password:"cafe-azul-22",terms:true})).status,201);
+ assert.deepEqual(logs,["mail verify E_RATE_LIMIT_EXCEEDED"]);
+ const no=compose(env,{type:"decision",host:"a.com",approved:false,note:"<b>x</b>"});assert.ok(!no.html.includes("<b>x")&&no.text.includes("Motivo"));
+ assert.equal(mailEnabled({EMAIL:{send(){}}}),false);
+});
 test("digest is opt-in, scoped and sends only counts once daily",async()=>{
  const {deliverDigests}=await import("../cloudflare/saas-mail.mjs");
  const env=fixture(),a=await account(env,"digest-a@example.org"),b=await account(env,"digest-b@example.org"),sent=[];
