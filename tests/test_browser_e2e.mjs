@@ -135,7 +135,7 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#message").getByText(/fácil de adivinhar/).waitFor();await page.locator("#signupPassword").fill("pao-de-queijo-7");
   await page.locator("#signupForm button").click();
   await page.locator("#quickSite").waitFor();
-  await open(page,"plano");await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
+  await open(page,"plano");await page.locator("#usage").getByText(/Auditoria grátis: disponível/).waitFor();
   assert.match(await page.locator("#plans li.wanted").textContent(),/^Pro/);
   await open(page,"inicio");await page.locator("#quickSite").fill("padaria-aurora.com.br");await page.locator("#quickForm button").click();
   await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
