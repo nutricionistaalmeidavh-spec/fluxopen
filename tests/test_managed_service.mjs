@@ -169,29 +169,32 @@ test("assinatura Asaas: um pagamento libera um período, estorno retira",async t
  assert.equal((await api(env,"subscription","DELETE",{},a)).status,200);assert.ok(calls.some(c=>c[0]==="DELETE"));
  assert.equal(validDocument("11.222.333/0001-81"),"11222333000181");assert.equal(validDocument("11.222.333/0001-82"),null);
 });
-test("cobrança pela central: pagamento confirmado sem webhook, renovação, estorno e troca de plano",async t=>{
- let n=0;const subs={},log=[];
- const PAYMENTS={fetch:async(url,o={})=>{const p=new URL(url).pathname,b=o.body?JSON.parse(o.body):{};log.push((o.method||"GET")+" "+p);
-  if(p==="/customers")return Response.json({id:"cus_1"});
-  if(p==="/subscriptions"){const id="sub_"+(++n);subs[id]=[{id:"pay_"+n,status:"PENDING",dueDate:"2026-12-25",subscription:id,externalReference:b.externalReference,invoiceUrl:"https://www.asaas.com/i/"+n}];return Response.json({id})}
-  const id=p.split("/")[2];return Response.json(o.method==="DELETE"?{deleted:true}:{data:subs[id]})}};
- const env=fixture({PAYMENTS}),a=await account(env,"a@e.com"),plan=async()=>(await api(env,"plan","GET",undefined,a)).j.limits;
+test("Mercado Pago: libera um mês por pagamento, soma renovação e retira no estorno",async t=>{
+ const FAKE="valor-falso",env=fixture({MP_ACCESS_TOKEN:FAKE}),a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),paid=[],sent=[],original=globalThis.fetch;
+ globalThis.fetch=async(url,o={})=>{const u=new URL(url);assert.equal(u.hostname,"api.mercadopago.com");assert.ok(o.headers.Authorization.endsWith(FAKE));
+  if(u.pathname==="/checkout/preferences"){sent.push(JSON.parse(o.body));return Response.json({init_point:"https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=1"})}
+  assert.equal(u.pathname,"/v1/payments/search");return Response.json({results:paid.filter(p=>p.any||p.external_reference===u.searchParams.get("external_reference"))})};
+ t.after(()=>{globalThis.fetch=original});
  const cron=async()=>{const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs)};
- assert.equal((await api(env,"config")).j.checkout,true);
- const c=await api(env,"subscription","POST",{plan:"pro",document:"529.982.247-25"},a);assert.equal(c.j.invoiceUrl,"https://www.asaas.com/i/1");
- await cron();assert.equal((await plan()).id,"core");
- subs.sub_1[0].status="CONFIRMED";await cron();const first=await plan();assert.equal(first.id,"pro");
- subs.sub_1[0].status="RECEIVED";const {syncWorkspace}=await import("../cloudflare/saas-plans.mjs");
- await syncWorkspace(env,a.workspace);assert.equal((await plan()).until,first.until);
- subs.sub_1.unshift({...subs.sub_1[0],id:"pay_jan",dueDate:"2027-01-25"});await syncWorkspace(env,a.workspace);
- assert.equal((await plan()).until,first.until+32*86400);
- // Paid seconds before switching plans: the payment still counts and the old subscription is cancelled.
- subs.sub_1.unshift({...subs.sub_1[0],id:"pay_fev",dueDate:"2027-02-25"});
- await api(env,"subscription","POST",{plan:"agency",document:"529.982.247-25"},a);
- assert.equal((await plan()).until,first.until+64*86400);assert.ok(log.includes("DELETE /subscriptions/sub_1"));
- subs.sub_2[0].status="RECEIVED";await cron();assert.equal((await plan()).id,"agency");
- subs.sub_2[0].status="REFUNDED";await syncWorkspace(env,a.workspace);assert.equal((await plan()).id,"core");
- assert.equal((await api(env,"subscription","DELETE",{},a)).status,200);assert.ok(log.includes("DELETE /subscriptions/sub_2"));
+ const plan=async s=>(await api(env,"plan","GET",undefined,s)).j.limits,{syncWorkspace}=await import("../cloudflare/saas-plans.mjs");
+ const cfg=(await api(env,"config")).j;assert.equal(cfg.payment,"mercadopago");assert.ok(!JSON.stringify(cfg).includes(FAKE));
+ const c=await api(env,"subscription","POST",{plan:"pro"},a);assert.equal(c.status,200,JSON.stringify(c.j));assert.match(c.j.invoiceUrl,/^https:\/\/www\.mercadopago\.com\.br\//);
+ assert.equal(sent[0].items[0].unit_price,39.9);assert.equal(sent[0].back_urls.success,O+"/saas");
+ assert.equal((await api(env,"subscription","POST",{plan:"core"},a)).status,422);
+ await api(env,"subscription","POST",{plan:"pro"},b);
+ const pay=(id,x={})=>({id,status:"approved",currency_id:"BRL",transaction_amount:39.9,live_mode:true,date_created:"2026-12-2"+id,external_reference:`blindora:${a.workspace}:pro`,...x});
+ paid.push(pay(1,{status:"pending"}),pay(2,{transaction_amount:1}),pay(3,{live_mode:false}),pay(4,{currency_id:"ARS"}));
+ await cron();assert.equal((await plan(a)).id,"core");
+ paid.push(pay(5,{any:true}));await cron();const first=await plan(a);assert.equal(first.id,"pro");
+ // A payment of company A never releases company B, even if the search ignores the filter.
+ assert.equal((await plan(b)).id,"core");
+ await syncWorkspace(env,a.workspace);assert.equal((await plan(a)).until,first.until);
+ paid.push(pay(6));await syncWorkspace(env,a.workspace);assert.equal((await plan(a)).until,first.until+32*86400);
+ paid.at(-1).status="refunded";await syncWorkspace(env,a.workspace);const left=await plan(a);
+ assert.equal(left.id,"pro");assert.equal(left.until,first.until);
+ paid.at(-2).status="charged_back";await syncWorkspace(env,a.workspace);assert.equal((await plan(a)).id,"core");
+ globalThis.fetch=async()=>Response.json({message:"invalid "+FAKE},{status:401});
+ const off=await api(env,"subscription","POST",{plan:"pro"},a);assert.equal(off.status,502);assert.ok(!JSON.stringify(off.j).includes(FAKE));
 });
 test("assistente só lê o projeto aberto, propõe auditoria sem executar e respeita a cota",async t=>{
  const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),{pid,asset}=await site(env,a),other=await site(env,b);

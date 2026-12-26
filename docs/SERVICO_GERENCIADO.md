@@ -22,9 +22,8 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 | `SAAS_DAILY_SCAN_LIMIT` | Teto diário de auditorias de todos os clientes (padrão 60), protege o custo do Modal |
 | `AI` (binding) e `AI_MODEL` | Assistente no Workers AI. Padrão `@cf/zai-org/glm-4.7-flash` |
 | `LEGAL_NAME`, `LEGAL_DOCUMENT`, `LEGAL_EMAIL` | Identificação nos termos e na política de privacidade |
+| `MP_ACCESS_TOKEN` (secret) | Cobrança por Pix ou cartão no Mercado Pago, um mês por pagamento, sem renovação automática. O painel confere os pagamentos a cada minuto; não precisa de webhook. Tem prioridade sobre o Asaas |
 | `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` (secrets), `ASAAS_BASE_URL` | Assinatura. O padrão é o ambiente de testes do Asaas; em produção use `https://api.asaas.com/v3` |
-
-Em produção, a cobrança passa pela central de pagamentos da ArtiSys (service binding `PAYMENTS`), que guarda a chave do Asaas. O Blindora confere os pagamentos a cada minuto e não precisa de chave nem de webhook próprios. As variáveis acima valem para quem instala por conta própria.
 
 Webhook do Asaas: `https://SEU-PAINEL/api/saas/subscription/webhook`, com o mesmo token (mínimo de 32 caracteres).
 

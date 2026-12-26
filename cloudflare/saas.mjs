@@ -3,7 +3,7 @@ import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,l
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
-import {PLANS,entitlement,planUsage,billingEnabled,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
+import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
 import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
 import {assistant} from "./saas-ai.mjs";
 import {executorUrl} from "./executor.mjs";
@@ -182,7 +182,7 @@ export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
-  if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
+  if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),payment:billingProvider(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
   if(path==="signup"&&method==="POST"){
    origin(req);const b=await body(req);
    return openSession(env,await signup(env,req,{email:emailOf(b.email),name:bounded(b.name,100),password:bounded(b.password,128),terms:b.terms}),201);
@@ -269,7 +269,7 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="billing"&&method==="GET")return json(await billingView(env,user.workspace_id));
   if(path==="overview"&&method==="GET")return json(await overview(env,user));
   if(path==="plan"&&method==="GET")return json({...await planView(env,user.workspace_id),limits:await entitlement(env,user.workspace_id),usage:await planUsage(env,user.workspace_id)});
-  if(path==="subscription"&&method==="POST")return json(await checkout(env,user,await body(req)));
+  if(path==="subscription"&&method==="POST")return json(await checkout(env,user,await body(req),fetch,new URL(req.url).origin));
   if(path==="subscription"&&method==="DELETE")return json(await cancelSubscription(env,user));
   if(path==="password"&&method==="POST")return json(await changePassword(env,user,await body(req)));
   if(path==="export"&&method==="GET")return json(await exportData(env,user),200,{"Content-Disposition":'attachment; filename="blindora-dados.json"'});

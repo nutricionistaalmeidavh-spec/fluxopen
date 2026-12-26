@@ -76,14 +76,16 @@ async function ask(text){
  }catch(e){if(p===pid)chat=chat.filter(m=>m.role!=="wait"&&m!==mine);throw e}
  finally{busy=false;$("askButton").disabled=!config.assistant||role==="viewer";if(p===pid)renderChat()}
 }
+async function pay(plan,document){const r=await api("subscription","POST",document?{plan,document}:{plan});$("checkoutDocument").value="";show("checkoutForm",false);const box=$("invoice");box.replaceChildren("O plano é liberado sozinho até 2 minutos depois que o pagamento for confirmado. ");if(r.invoiceUrl){const a=el("a",config.payment==="mercadopago"?"Pagar com Pix ou cartão":"Abrir fatura");a.href=r.invoiceUrl;a.target="_blank";a.rel="noopener noreferrer";box.append(a)}else box.append("A fatura chega no seu e-mail.")}
 async function loadPlan(){
  const d=await api("plan"),l=d.limits,u=d.usage;
  $("planLabel").textContent="Plano: "+l.name;
  $("usage").textContent="Plano "+l.name+(l.until?" até "+new Date(l.until*1000).toLocaleDateString("pt-BR"):"")+". Neste mês: "+u.scansThisMonth+" de "+l.scansPerMonth+" auditorias, "+u.domainsThisMonth+" de "+l.domains+" site(s). Hoje: "+u.aiToday+" de "+l.aiPerDay+" perguntas ao assistente.";
  list("plans",config.plans,(li,p)=>{li.append(el("strong",p.name),el("span",p.price?p.price.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+" por mês":"Sem custo","meta"),el("span",p.domains+" site(s) e "+p.scansPerMonth+" auditorias por mês","meta"),el("span",p.active?"Testes ativos incluídos":"Auditoria conservadora","meta"),el("span",p.schedule==="daily"?"Monitoramento diário":p.schedule?"Monitoramento semanal":"Sem monitoramento automático","meta"),el("span",p.aiPerDay+" perguntas ao assistente por dia","meta"));
+  const monthly=config.payment==="mercadopago";
   if(p.id===l.id)li.append(el("span","Seu plano","tag ok"));
-  else if(p.price&&config.checkout&&role==="owner")li.append(button("Assinar "+p.name,()=>{chosenPlan=p.id;show("checkoutForm",true);$("checkoutDocument").focus()}))});
- show("cancelPlan",!!l.until&&role==="owner"&&config.checkout);
+  if(p.price&&config.checkout&&role==="owner"&&(p.id!==l.id||monthly))li.append(button(!monthly?"Assinar "+p.name:p.id===l.id?"Pagar mais 1 mês":"Contratar "+p.name,()=>{if(monthly)return run(()=>pay(p.id))();chosenPlan=p.id;show("checkoutForm",true);$("checkoutDocument").focus()}))});
+ show("cancelPlan",!!l.until&&role==="owner"&&config.payment==="asaas");
 }
 async function finishGithub(){
  const state=oauthQuery.get("state"),code=oauthQuery.get("code");
@@ -191,7 +193,7 @@ $("signupForm").onsubmit=run(async()=>{await api("signup","POST",{name:$("signup
 $("passwordForm").onsubmit=run(async()=>{await api("password","POST",{current:$("currentPassword").value,password:$("newPassword").value});alert("Senha trocada. Entre novamente.");location.reload()});
 $("exportData").onclick=run(async()=>{const d=await api("export"),a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}));a.download="blindora-dados.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)});
 $("deleteOrganization").onsubmit=run(async()=>{if(!confirm("Excluir a organização e todos os dados? Isso não pode ser desfeito."))return;await api("organization","DELETE",{confirm:$("deleteName").value,password:$("deletePassword").value});alert("Organização excluída.");location.reload()});
-$("checkoutForm").onsubmit=run(async()=>{const r=await api("subscription","POST",{plan:chosenPlan,document:$("checkoutDocument").value});$("checkoutDocument").value="";show("checkoutForm",false);const box=$("invoice");box.replaceChildren("O plano é liberado sozinho até 2 minutos depois que o pagamento for confirmado. ");if(r.invoiceUrl){const a=el("a","Abrir fatura");a.href=r.invoiceUrl;a.target="_blank";a.rel="noopener noreferrer";box.append(a)}else box.append("A fatura chega no seu e-mail.")});
+$("checkoutForm").onsubmit=run(()=>pay(chosenPlan,$("checkoutDocument").value));
 $("cancelPlan").onclick=run(async()=>{if(!confirm("Cancelar a renovação? O acesso segue até o fim do período pago."))return;await api("subscription","DELETE",{});msg("Renovação cancelada.");await loadPlan()});
 $("scanMode").onchange=()=>{const on=$("scanMode").value==="active";show("activeLabel",on);$("scanActive").required=on};
 $("scanForm").onsubmit=run(async()=>{await api("projects/"+pid+"/scans","POST",{assetId:$("scanAsset").value,mode:$("scanMode").value,authorized:$("scanAuthorized").checked,confirmActive:$("scanActive").checked});$("scanAuthorized").checked=$("scanActive").checked=false;msg("Auditoria iniciada. O resultado aparece aqui quando terminar.");await loadScans();await loadPlan()});
