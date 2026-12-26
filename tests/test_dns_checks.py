@@ -10,7 +10,7 @@ try:
     from scanner import dns_checks as d
 except ImportError:
     d = None
-from scanner.runner import ZAP_EXCLUDE, execute, exploited_templates, normalize_findings, zap_plan
+from scanner.runner import ZAP_EXCLUDE, command, execute, exploited_templates, normalize_findings, zap_plan
 
 
 @unittest.skipIf(d is None, "dnspython e tldextract não instalados")
@@ -97,6 +97,11 @@ class ActiveChecks(unittest.TestCase):
         self.assertFalse(re.fullmatch(context["includePaths"][0], "https://loja.com.br.evil.com/"))
         for path in ("/logout", "/pedido/Excluir?id=1"):
             self.assertTrue(re.fullmatch(ZAP_EXCLUDE.replace("(?i)", ""), "https://loja.com.br" + path, re.I))
+
+    def test_conservative_audit_never_submits_forms(self):
+        args = command("zap", "https://a.com/", "a.com")
+        self.assertIn("--autooff", args)
+        self.assertIn("spider.postform=false", args[args.index("-z") + 1])
 
     def test_only_active_rules_are_reported(self):
         with tempfile.TemporaryDirectory() as temp:

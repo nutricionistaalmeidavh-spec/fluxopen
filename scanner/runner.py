@@ -64,11 +64,12 @@ def command(tool, target, host):
     """Arguments are lists, never shells; scope remains the single input host."""
     if tool == "zap":
         # The conservative audit only observes: no form is submitted by POST and no link that changes data is opened.
+        # --autooff: the automation framework ignores spider.postform.
         quiet = ("-config spider.postform=false -config globalexcludeurl.url_list.url(0).regex=" + ZAP_EXCLUDE +
                  " -config globalexcludeurl.url_list.url(0).description=blindora"
                  " -config globalexcludeurl.url_list.url(0).enabled=true")
         return ["zap-baseline.py", "-t", target, "-m", "1", "-I",
-                "-J", "zap.json", "-r", "zap.html", "-z", quiet]
+                "-J", "zap.json", "-r", "zap.html", "--autooff", "-z", quiet]
     if tool == "nuclei":
         return ["-u", target, "-jsonl", "-o", "/out/nuclei.jsonl", "-rl", "2",
                 "-c", "1", "-timeout", "8", "-retries", "0", "-ni", "-dut",
@@ -121,7 +122,8 @@ def native_args(tool, target, host, root):
     if tool == "zap-ativo":
         plan = root / "zap-ativo.yaml"
         plan.write_text(json.dumps(zap_plan(target, root)))
-        return ["zap.sh", "-cmd", "-silent", "-autorun", str(plan)]
+        # Own home folder: the first ZAP may still be closing.
+        return ["zap.sh", "-dir", str(root / "zap-home"), "-cmd", "-silent", "-autorun", str(plan)]
     binaries = {"nuclei": "nuclei", "subfinder": "subfinder", "httpx": "pd-httpx",
                 "katana": "katana", "testssl": "testssl.sh"}
     prefix = [binaries[tool]] if tool in binaries else []

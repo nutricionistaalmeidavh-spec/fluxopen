@@ -42,6 +42,7 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 ## Limites conhecidos
 - A verificação de DNS antes de cada scanner não impede redirecionamentos para outros endereços. O container do Modal não tem acesso a redes internas suas.
 - Nuclei usa exposições, configurações incorretas, takeovers, CVEs de 2025 e 2026 e as CVEs mais antigas marcadas como exploradas em ataques reais (lista KEV), a 10 requisições por segundo, por até 15 minutos. Os testes são baixados a cada auditoria; a cópia da imagem só entra se o download falhar. Testes sem assinatura do projeto Nuclei não rodam.
+- A auditoria conservadora não envia formulários nem abre links de sair, excluir ou cancelar.
 - O Nuclei roda só no site cadastrado, não nos subdomínios encontrados.
 - As credenciais dos coletores vencem em 30 dias e precisam ser renovadas.
 
