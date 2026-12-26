@@ -484,3 +484,56 @@ test("dados abertos: o banco só é consultado com a confirmação, que fica no 
  assert.match(text,/Trocar a chave no serviço hoje/);assert.match(text,/Ligar o RLS/);assert.match(text,/catálogo de produtos/);assert.match(text,/Tirar o arquivo do ar/);
  assert.doesNotMatch(text,/Alerta técnico para validação/);
 });
+test("portas e contas de teste: só com confirmação, e a senha nunca é gravada",async t=>{
+ const {explain}=await import("../cloudflare/panel-guide.mjs"),{buildFriendlyReport}=await import("../cloudflare/friendly.mjs");
+ const env=fixture(),orders=executor(t,env),a=await account(env,"a@e.com"),{pid,asset}=await site(env,a);
+ await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(a.workspace).run();
+ await env.DB.prepare("UPDATE saas_site_declarations SET active_status='approved'").bind().run();
+ const accounts=[{email:"um@e.com",password:"segredo-um"},{email:"dois@e.com",password:"segredo-dois"}];
+ const start=x=>api(env,`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"active",authorized:true,confirmActive:true,...x},a);
+ for(const bad of [[],[accounts[0]],[accounts[0],accounts[0]],"x",[accounts[0],{email:"dois@e.com"}]])assert.equal((await start({accounts:bad})).status,422);
+ assert.equal((await start({mode:"passive",accounts,ownsServer:true})).status,201);let o=orders.at(-1);
+ assert.deepEqual([o.accounts,o.server,o.tools.includes("contas"),o.tools.includes("wordpress")],[undefined,undefined,false,true]);await deliver(env,o);
+ assert.equal((await start({})).status,201);o=orders.at(-1);assert.deepEqual([o.accounts,o.server,o.tools.includes("contas"),o.tools.includes("portas")],[undefined,undefined,false,true]);await deliver(env,o);
+ assert.equal((await start({accounts,ownsServer:true})).status,201);o=orders.at(-1);assert.deepEqual([o.accounts,o.server,o.tools.length],[accounts,true,16]);
+ const found=[["contas","registro-/api/pedidos","high"],["portas","porta-3306","high"],["portas","painel-phpmyadmin","high"],["wordpress","plugin-antigo-x","medium"],["wordpress","usuarios-publicos","low"]].map(([tool,rule_id,severity])=>({tool,rule_id,severity,url:o.url,title:"Título de "+tool,description:""}));
+ assert.equal((await deliver(env,o,report(o,{findings:found}))).status,200);
+ for(const f of found)assert.doesNotMatch(explain(f.tool+"_"+f.rule_id,f).title,/^A ferramenta/);
+ assert.doesNotMatch(JSON.stringify(buildFriendlyReport({...report(o,{findings:found}),coverage:{}})),/Alerta técnico para validação/);
+ const saved=JSON.stringify([(await env.DB.prepare("SELECT * FROM saas_scans").bind().all()).results,(await env.DB.prepare("SELECT * FROM authorization_records").bind().all()).results,(await env.DB.prepare("SELECT * FROM executor_tokens").bind().all()).results]);
+ assert.ok(!saved.includes("segredo-")&&!saved.includes("um@e.com"));assert.match(saved,/contas informadas foram criadas para este teste/);
+});
+test("backup e acessos: respostas por conta, o que falta em ordem e leitura protegida",async()=>{
+ const env=fixture(),a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),{QUESTIONS}=await import("../cloudflare/saas-checkup.mjs");
+ assert.equal((await api(env,"checkup","POST",{answers:{backup:"sim"}},a)).status,422);
+ const answers=Object.fromEntries(QUESTIONS.map(x=>[x.id,x.good]));answers.teste="naosei";answers.compartilhada="sim";
+ const r=await api(env,"checkup","POST",{answers},a);assert.equal(r.status,200);assert.deepEqual(r.j.missing.map(x=>[x.id,x.unsure]),[["teste",true],["compartilhada",false]]);assert.equal(r.j.good,8);
+ assert.equal((await api(env,"checkup","GET",undefined,b)).j.updated,null);assert.equal(r.j.microsoft.available,false);
+ assert.equal((await api(env,"checkup/microsoft/start","POST",{},a)).status,503);
+ assert.equal((await api(env,"export","GET",undefined,a)).j.checkups.length,1);
+ assert.equal((await api(env,"organization","DELETE",{confirm:"Empresa",password:PASS},a)).status,200);
+ assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM saas_checkups").bind().first()).n,0);
+});
+test("Microsoft 365: entrada única da própria sessão, só leitura e sem guardar o acesso",async t=>{
+ const env={...fixture(),MS_CLIENT_ID:"app",MS_CLIENT_SECRET:"segredo-ms",MS_CALLBACK_URL:"https://blindora.example/saas"},a=await account(env,"a@e.com"),b=await account(env,"b@e.com");
+ const url=new URL((await api(env,"checkup/microsoft/start","POST",{},a)).j.url),state=url.searchParams.get("state");
+ assert.equal(url.host,"login.microsoftonline.com");assert.doesNotMatch(url.searchParams.get("scope"),/Write|offline_access|Mail|Files/);
+ const original=globalThis.fetch,seen=[];t.after(()=>{globalThis.fetch=original});let defaults=false,access=403;
+ globalThis.fetch=async(u,o={})=>{
+  u=String(u);seen.push((o.method||"GET")+" "+u);
+  if(u.endsWith("/token")){assert.ok(o.body.get("code_verifier"));return Response.json({access_token:"token-ms"})}
+  assert.equal(o.headers.Authorization,"Bearer token-ms");
+  if(u.includes("SecurityDefaults"))return Response.json({isEnabled:defaults});
+  if(u.includes("conditionalAccess"))return access===200?Response.json({value:[]}):new Response("{}",{status:access});
+  if(u.includes("directoryRoles"))return Response.json({value:Array(6).fill({id:"x"})});
+  return Response.json({allowInvitesFrom:"everyone",defaultUserRolePermissions:{permissionGrantPoliciesAssigned:["ManagePermissionGrantsForSelf.microsoft-user-default-legacy"]}});
+ };
+ const finish=(s,x=state)=>api(env,"checkup/microsoft/finish","POST",{state:x,code:"codigo"},s);
+ assert.equal((await finish(b)).status,403);
+ const r=await finish(a);assert.equal(r.status,200,JSON.stringify(r.j));
+ assert.deepEqual(r.j.microsoft.items.map(x=>[x.id,x.state]),[["duas-etapas","confirmar"],["administradores","falta"],["aplicativos","falta"],["convidados","falta"]]);
+ assert.equal((await finish(a)).status,403,"o código não vale duas vezes");
+ assert.ok(seen.every(x=>x.startsWith("GET https://graph.microsoft.com/")||x.startsWith("POST https://login.microsoftonline.com/")));
+ const saved=JSON.stringify((await env.DB.prepare("SELECT * FROM saas_checkups").bind().all()).results);assert.ok(!/token-ms|segredo-ms/.test(saved));
+ access=200;const again=new URL((await api(env,"checkup/microsoft/start","POST",{},a)).j.url).searchParams.get("state");assert.equal((await finish(a,again)).j.microsoft.items[0].state,"falta");
+});

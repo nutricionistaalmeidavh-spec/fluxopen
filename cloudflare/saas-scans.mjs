@@ -16,6 +16,13 @@ async function webAsset(env,user,pid,assetId){
  if(!asset||asset.kind!=="web")fail(404,"Site não encontrado");
  return asset;
 }
+/** Two accounts made for the test. They go inside the order to the executor and are never saved here. */
+function testAccounts(list){
+ if(list===undefined||list===null)return null;
+ const ok=x=>x&&typeof x.email==="string"&&/^[^\s@]{1,64}@[^\s@]{1,180}$/.test(x.email)&&typeof x.password==="string"&&x.password.length>0&&x.password.length<=128;
+ if(!Array.isArray(list)||list.length!==2||!list.every(ok)||list[0].email.toLowerCase()===list[1].email.toLowerCase())fail(422,"Informe e-mail e senha de duas contas de teste diferentes");
+ return list.map(x=>({email:x.email,password:x.password}));
+}
 export async function startScan(env,user,pid,b,{origin,ensureDomain,tools:chosen,scheduled=false}){
  if(!executorUrl(env))fail(503,"Auditoria web ainda não disponível neste ambiente");
  const mode=b.mode==="active"?"active":b.mode==="passive"?"passive":fail(422,"Escolha o tipo de auditoria");
@@ -43,12 +50,12 @@ export async function startScan(env,user,pid,b,{origin,ensureDomain,tools:chosen
  const paying="workspace_id IN (SELECT workspace_id FROM saas_commercial_plans WHERE plan<>'core' UNION SELECT workspace_id FROM saas_subscriptions WHERE plan<>'core' AND plan_until>?)";
  if(Number((await q(env,"SELECT COUNT(*) AS n FROM saas_scans WHERE created>=? AND status<>'rejected' AND "+(plan.price?"":"NOT ")+paying,t-86400,t).first()).n)>=cap)fail(429,"Limite diário de auditorias do serviço atingido. Tente amanhã.");
  // Supabase and Firebase answer at another company: only tested when the customer says the project is theirs.
- const owned=mode==="active"&&b.ownsData===true;
- const id=random(16),tools=chosen||(mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE]:HOSTED_PASSIVE);
+ const owned=mode==="active"&&b.ownsData===true,server=mode==="active"&&b.ownsServer===true,accounts=mode==="active"?testAccounts(b.accounts):null;
+ const id=random(16),tools=chosen||(mode==="active"?[...HOSTED_PASSIVE,...HOSTED_ACTIVE,...(accounts?["contas"]:[])]:HOSTED_PASSIVE);
  await q(env,"INSERT INTO saas_scans(workspace_id,project_id,id,asset_id,url,tools,mode,status,created_by,created,updated) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",w,pid,id,asset.id,url,JSON.stringify(tools),mode,user.id,t,t).run();
  // No evidence, no audit: the record is saved before the executor is called.
- await recordAudit(env,user,declared,{scan:id,url,mode,scheduled,owned});
- try{await dispatchAudit(env,{id,url,tools,mode,origin,kind:"saas",owned})}
+ await recordAudit(env,user,declared,{scan:id,url,mode,scheduled,owned,server,accounts:!!accounts});
+ try{await dispatchAudit(env,{id,url,tools,mode,origin,kind:"saas",owned,server,accounts})}
  catch(e){
   // Not charged against the monthly quota: the audit never ran.
   await q(env,"UPDATE saas_scans SET status='rejected',error=?,updated=? WHERE id=?",String(e.message).slice(0,300),now(),id).run();throw e;

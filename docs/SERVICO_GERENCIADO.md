@@ -56,6 +56,9 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 | `subdominios` | conservador | Subdomínio que aponta para endereço extinto, só por DNS | Não detecta páginas abandonadas no GitHub Pages ou no S3 |
 | `versoes` | conservador | Compara as versões que o site já mostra com as datas de endoflife.date. Envia só o nome do produto | Não vê versões escondidas |
 | `segredos` | conservador | Lê o código que o site entrega a qualquer visitante e procura chaves de servidor (Supabase `service_role`, Mercado Pago, Stripe, IA, Cloudflare e outras). O valor nunca sai do container | Só arquivos do próprio endereço |
+| `wordpress` | conservador | Versão do WordPress e dos plugins comparada com o serviço público do WordPress.org, plugins retirados da loja, usuários e registro de erros públicos | Só plugins que a página inicial usa. As falhas de cada plugin ficam com o Nuclei, na completa |
+| `portas` | ativo | Sete painéis conhecidos e, com a confirmação de servidor próprio, 22 portas com uma conexão simples. Nenhum comando ou senha é enviado | Pula hospedagem compartilhada e redes de distribuição. Só o endereço do site |
+| `contas` | ativo | Entra com duas contas de teste e verifica se uma vê registros da outra | Só roda quando o cliente informa as contas. Não aceita captcha, código ou conta Google. Só leitura |
 | `dados-abertos` | ativo | Tabelas do Supabase, coleções e banco do Firebase, rotas de API do próprio endereço e arquivos `.env`/`.dev.vars` que respondem sem login. Supabase e Firebase só com a confirmação de que o projeto é do responsável. Só conta registros ou lê nomes de campos; nunca grava | Só o que aparece no código do site; não testa usuário com login |
 | `zap-ativo` | ativo | SQL injection e XSS refletido em links e formulários GET, por até 3 minutos | Não envia formulários POST, não faz login e evita links de sair, excluir e cancelar |
 
@@ -63,7 +66,7 @@ Só lê o projeto aberto. O servidor define a organização e o projeto; o model
 
 | | Rápida (`passive`) | Completa (`active`) |
 | --- | --- | --- |
-| Checagens | 9 | 13 |
+| Checagens | 10 | 16 |
 | Ferramentas param em | 105 s | 285 s |
 | Grátis | 1 a cada 30 dias | não |
 | Pro | 20 por mês | 10 por mês |
@@ -82,3 +85,13 @@ A automática é rápida e não desconta da cota: Pro toda semana; Agência todo
 - Testes ativos exigem liberação do administrador para cada site. Prestador precisa anexar a autorização (PDF, PNG ou JPG, até 1 MB). Uma declaração nova cancela a liberação.
 - `/denuncia` recebe denúncias sem login. Em `/saas`, com o administrador conectado, a seção **Autorizações e denúncias** libera testes, bloqueia sites (com subdomínios) e suspende contas. O bloqueio impede novas auditorias, mas não interrompe a que já está rodando.
 - As tabelas novas estão em `cloudflare/saas-schema.sql` e devem ser criadas no D1 **antes** de publicar.
+
+## Backup, acessos, vazamentos e Microsoft 365
+
+- **Questionário** (`saas-checkup.mjs`): dez perguntas em todos os planos. As respostas ficam em `saas_checkups`, entram na exportação e somem com a conta.
+- **Senhas vazadas:** o próprio cliente confere o domínio dele, de graça, no Have I Been Pwned. Consultar domínios de clientes pela API exige o plano Pro deles, pago, por isso não é feito aqui.
+- **Contas de teste (`contas`):** as senhas vão no pedido assinado ao executor e não são gravadas no D1. O Modal guarda as entradas das funções por um período curto; por isso o painel pede contas criadas só para o teste.
+- **Microsoft 365:** só aparece quando `MS_CLIENT_ID`, `MS_CLIENT_SECRET` e `MS_CALLBACK_URL` existem. O administrador do cliente entra na Microsoft, o token vale só para aquela leitura e não é guardado.
+  1. No Microsoft Entra, registre um aplicativo para "contas em qualquer diretório organizacional", com a URL de retorno `https://blindora.artisys.dev/saas` (tipo Web).
+  2. Em permissões delegadas do Microsoft Graph, adicione `Policy.Read.All` e `RoleManagement.Read.Directory`.
+  3. Crie um segredo e grave os três valores como segredos do Worker.

@@ -18,7 +18,7 @@ const sites=n=>n===1?"1 site":n+" sites";
 const FOR={core:"Para conhecer",pro:"Para quem tem site no ar",agency:"Para quem cuida do site de clientes"};
 function plan(id,p,cta){
  const rows=[sites(p.domains),p.quickPerMonth+(p.quickPerMonth===1?" auditoria":" auditorias rápidas")+" por mês, com "+PLANS.core.checks+" checagens"];
- if(p.fullPerMonth)rows.push(p.fullPerMonth+" completas por mês, com "+p.checks+" checagens");
+ if(p.fullPerMonth)rows.push(p.fullPerMonth+" completas por mês, com até "+p.checks+" checagens");
  if(p.schedule)rows.push(p.dailySites?"Repete sozinha todo dia em "+p.dailySites+" sites e toda semana nos outros":"Repete sozinha toda semana");
  rows.push(p.aiPerDay+" perguntas por dia à IA");
  const href=p.price&&cta.open?"/saas#plano-"+id:cta.href;

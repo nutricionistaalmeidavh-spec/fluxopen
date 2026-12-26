@@ -309,3 +309,12 @@ CREATE INDEX IF NOT EXISTS abuse_reports_status ON abuse_reports(status,created)
 CREATE TABLE IF NOT EXISTS abuse_blocks (
  kind TEXT NOT NULL, value TEXT NOT NULL, label TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(kind,value)
 );
+-- Answers about the company and the last reading of Microsoft 365. No access to the Microsoft account is stored.
+CREATE TABLE IF NOT EXISTS saas_checkups (
+ workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id), kind TEXT NOT NULL CHECK(kind IN ('empresa','microsoft')),
+ data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(workspace_id,kind)
+);
+CREATE TABLE IF NOT EXISTS saas_checkup_oauth (
+ state TEXT PRIMARY KEY, session_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id),
+ verifier TEXT NOT NULL, expires INTEGER NOT NULL
+);

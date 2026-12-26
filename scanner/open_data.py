@@ -57,7 +57,7 @@ def http(method, url, headers=None, body=None, limit=MAX_FILE, timeout=8):
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.headers, response.read(limit)
     except HTTPError as exc:
-        return exc.code, exc.headers, b""
+        return exc.code, exc.headers, exc.read(20_000)
 
 
 def finding(tool, rule, severity, title, description, url):
@@ -265,6 +265,27 @@ def test_firebase(project, config, text, page, fetch):
     return found, tested, failed
 
 
+def test_cloud(text, page, fetch):
+    """Lists of files open in Amazon, Google, Azure and DigitalOcean, for storage addresses named in the code."""
+    places = {}
+    for name in re.findall(r"https://([a-z0-9][a-z0-9.-]{2,62}\.(?:s3[a-z0-9.-]*\.amazonaws\.com|[a-z0-9]+\.digitaloceanspaces\.com))", text):
+        places["https://" + name + "/?list-type=2&max-keys=1"] = name.split(".")[0]
+    for region, name in re.findall(r"https://(s3[a-z0-9.-]*\.amazonaws\.com|storage\.googleapis\.com)/([a-z0-9][a-z0-9._-]{2,62})\b", text):
+        places["https://" + region + "/" + name + "?max-keys=1"] = name
+    for account, name in re.findall(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net/([a-z0-9-]{3,63})\b", text):
+        places["https://" + account + ".blob.core.windows.net/" + name + "?restype=container&comp=list&maxresults=1"] = name
+    found, failed = [], 0
+    for url, name in list(places.items())[:10]:
+        try:
+            status, _, body = fetch("GET", url, None, None, 20000)
+        except OSError:
+            failed += 1
+            continue
+        if status == 200 and re.search(rb"<(?:Key|Name)>[^<]", body) and re.search(rb"<(?:ListBucketResult|EnumerationResults)", body):
+            found.append(opened("nuvem-arquivos", "a lista de arquivos", name, 0, page))
+    return found, min(len(places), 10), failed
+
+
 def snake(name):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(name))
 
@@ -389,6 +410,9 @@ def check_open_data(target, root, owned, fetch=http, seconds=90):
                 continue
             extra = test(name, config, text, page, fetch)
             found, tested, failed = found + extra[0], tested + extra[1], failed + extra[2]
+    if owned:
+        extra = test_cloud(text, page, fetch)
+        found, tested, failed = found + extra[0], tested + extra[1], failed + extra[2]
     notes = {"supabase": len(supabase), "firebase": len(firebase), "enderecos_testados": tested, "sem_resposta": failed}
     if skipped:
         notes["pulado"] = "O site usa Supabase ou Firebase, mas faltou confirmar que o banco é do responsável."

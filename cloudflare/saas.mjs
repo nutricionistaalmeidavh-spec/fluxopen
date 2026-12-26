@@ -2,6 +2,7 @@ import {findProvider} from "./dns-provider.mjs";
 import {emailSettings,verifyRequest,verifyConfirm,emailPreferences,recoveryRequest} from "./saas-mail.mjs";
 import {incidentsView,incidentHistory,changeIncident,overview,planView,setPlan,listOrganizations,billingView,billingWrite} from "./saas-operations.mjs";
 import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.mjs";
+import {checkupView,checkupSave,microsoftStart,microsoftFinish} from "./saas-checkup.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
 import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
 import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
@@ -147,7 +148,7 @@ export async function createReport(env,user,pid,b){
  await db(env,"INSERT INTO saas_reports(workspace_id,project_id,id,asset_id,commit_sha,modules,provenance,created,created_by) VALUES (?,?,?,?,?,?,?,?,?)",user.workspace_id,pid,rid,assetId,commit,JSON.stringify(modules),provenance,now(),user.id).run();
  return json({id:rid,provenance},201);
 }
-const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","email","subdominios","versoes","segredos","dados-abertos","zap-ativo","blindora"]);
+const tools=new Set(["opengrep","gitleaks","osv-scanner","trivy","zap","nuclei","testssl","nikto","sqlmap","subfinder","httpx","katana","ffuf","feroxbuster","email","subdominios","versoes","segredos","dados-abertos","wordpress","portas","contas","zap-ativo","blindora"]);
 // Reports exported by Blindora Local 1.0.0 used Portuguese levels and Windows paths.
 const legacyLevel={Alta:"high",Revisar:"medium"};
 function compatible(f){return f?.tool==="Blindora"&&typeof f.location==="string"?{...f,tool:"blindora",severity:legacyLevel[f.severity]||f.severity,location:f.location.replace(/\\/g,"/")}:f}
@@ -281,6 +282,10 @@ export async function handleSaas(req,env,adminAuth){
   if(path==="email/preferences"&&method==="POST")return json(await emailPreferences(env,user,await body(req)));
   if(path==="email/verify/request"&&method==="POST")return json(await verifyRequest(env,user));
   if(path==="email/verify/confirm"&&method==="POST")return json(await verifyConfirm(env,user,await body(req)));
+  if(path==="checkup"&&method==="GET")return json(await checkupView(env,user));
+  if(path==="checkup"&&method==="POST")return json(await checkupSave(env,user,await body(req)));
+  if(path==="checkup/microsoft/start"&&method==="POST")return json(await microsoftStart(env,user));
+  if(path==="checkup/microsoft/finish"&&method==="POST")return json(await microsoftFinish(env,user,await body(req)));
   if(path==="billing"&&method==="GET")return json(await billingView(env,user.workspace_id));
   if(path==="overview"&&method==="GET")return json(await overview(env,user));
   if(path==="plan"&&method==="GET")return json({...await planView(env,user.workspace_id),limits:await entitlement(env,user.workspace_id),usage:await planUsage(env,user.workspace_id)});
