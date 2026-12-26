@@ -211,7 +211,11 @@ test("Clientes abre com a sessão de dono, sem pedir o login de cliente",async()
     await page.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await page.locator("#login").isVisible(),false);
     await page.getByText("Criar conta para um cliente").click();await page.locator("#orgName").fill("Padaria");await page.locator("#orgEmail").fill("ana@example.org");await page.locator("#orgPassword").fill("uma-senha-bem-longa-1");await page.locator("#provisionForm button").click();
     await page.locator("#organizationList").getByText("Padaria").waitFor();await page.locator("#organizationList").getByRole("button",{name:"Plano e cobranças"}).click();
-    assert.notEqual(await page.locator("#planWorkspace").inputValue(),"");assert.equal(await page.locator("#adminPlan").isVisible(),true);
+    assert.equal(await page.locator("#planWorkspace option:checked").textContent(),"Padaria · ana@example.org");
+    assert.equal((await page.locator("#provision").innerText()).match(/[0-9a-f]{8}-[0-9a-f]{4}-/),null);
+    await page.locator("#planChoice").selectOption("pro");await page.locator("#adminPlan button").click();await page.locator("#organizationList").getByText("Pro ·").waitFor();
+    await page.locator("#billingDescription").fill("Implantação");await page.locator("#billingAmount").fill("450");await page.locator("#billingDue").fill("2027-01-10");await page.locator("#billingAdmin button").first().click();await page.locator("dialog").getByRole("button",{name:"Registrar"}).click();await page.locator("#adminBills").getByText("Implantação").waitFor();
+    assert.equal(await page.locator("#adminPlan").isVisible(),true);
     assert.equal(await page.locator("#voltaDono").getAttribute("href"),"/");assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     const expired=await open("/saas#admin",false);await expired.getByText("Sua sessão de dono terminou").waitFor();assert.equal(await expired.locator("#login").isVisible(),false);assert.equal(await expired.locator("#provision").isVisible(),false);
     const direct=await open("/saas",true);await direct.getByText("Você entrou como dono").click();await direct.getByRole("heading",{name:"Clientes",exact:true}).waitFor();assert.equal(await direct.locator("#login").isVisible(),false);
