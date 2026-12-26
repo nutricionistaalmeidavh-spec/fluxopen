@@ -29,3 +29,5 @@ O número, a lista do Início e as placas saem da mesma função, `problems()`. 
 - **Pergunta antes de apagar ou liberar:** `askUser()`, nunca `confirm()` ou `prompt()`.
 - **Nada some:** função técnica fica em Mais, Área técnica.
 - **Computador (900 px ou mais):** bloco e menu fixos à esquerda, conteúdo à direita.
+- **Confirmar o site:** o código fica no servidor por 7 dias e volta igual (`showDomain`). Mostrar o nome curto, que é o que a maioria dos painéis de domínio pede, e o completo abaixo.
+- **Senha:** regra única em `password.mjs`, mínimo de 10 caracteres e recusa das fáceis de adivinhar.
