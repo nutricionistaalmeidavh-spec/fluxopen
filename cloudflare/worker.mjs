@@ -1,5 +1,6 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
+import {panelFont} from "./panel-style.mjs";
 import {siteOrigin,isSite,customerCallback} from "./site.mjs";
 import {landingPage,landingFont,LANDING_CSP} from "./landing.mjs";
 import {abusePage} from "./legal.mjs";
@@ -313,12 +314,14 @@ export default {
       if(onSite&&path.startsWith("/api/")&&!path.startsWith("/api/saas/"))fail(404,"Rota não encontrada");
       if(path==="/saas"&&method==="GET"){
         if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
-        if(onSite)return content(SAAS_HTML.replace('<a href="/">Painel administrativo</a>','<a href="/">Conhecer a Blindora</a>'));
+        const fonts={"Content-Security-Policy":BASE_HEADERS["Content-Security-Policy"].replace("connect-src","font-src 'self'; connect-src")};
+        if(onSite)return content(SAAS_HTML.replace('<a href="/">Painel administrativo</a>','<a href="/">Conhecer a Blindora</a>'),200,fonts);
         const back=await customerCallback(env,url);
-        return back?new Response(null,{status:302,headers:{...BASE_HEADERS,Location:back}}):content(SAAS_HTML);
+        return back?new Response(null,{status:302,headers:{...BASE_HEADERS,Location:back}}):content(SAAS_HTML,200,fonts);
       }
       if((path==="/blindora"||onSite&&path==="/")&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
       if(path==="/blindora/fonte.woff2"&&method==="GET")return landingFont(BASE_HEADERS);
+      if(path==="/blindora/archivo.woff2"&&method==="GET")return panelFont(BASE_HEADERS);
       if(path==="/denuncia"&&["GET","POST"].includes(method)){
         if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
         // "no-referrer" would make the browser send "Origin: null" with this form.

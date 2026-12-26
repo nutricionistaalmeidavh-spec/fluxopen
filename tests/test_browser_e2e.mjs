@@ -4,6 +4,7 @@ import {chromium} from "playwright";
 import {PANEL_HTML} from "../cloudflare/panel.mjs";
 import {renderFriendlyHtml} from "../cloudflare/friendly.mjs";
 
+const open=(page,view)=>page.evaluate(v=>{location.hash="#"+v},view);
 const audit={
   id:"a".repeat(32),url:"https://example.org/?token=do-not-show",mode:"passive",
   started:1794161387,ended:1794161640,status:"completed_with_errors",
@@ -75,17 +76,21 @@ test("FluxOpen Workspace: login, project, asset and finding import through real 
   await page.locator("#email").fill("demo@example.org");
   await page.locator("#password").fill("test-workspace-password-long");
   await page.locator("#loginForm button").click();
-  await page.locator("#projectForm").waitFor({state:"visible"});
+  await page.locator("#quickForm").waitFor({state:"visible"});
+  await open(page,"projetos");
   await page.locator("#projectName").fill("Projeto real");
   await page.locator("#projectForm button").click();
   await page.getByRole("button",{name:"Abrir",exact:true}).click();
-  await page.locator("#detail").waitFor({state:"visible"});
+  await open(page,"sites");
   await page.locator("#locator").fill("https://example.org/");
   await page.locator("#assetForm button").click();
   await page.locator("#assets").getByText(/example.org/).waitFor();
+  await open(page,"relatorios");
   await page.locator("#reportFile").setInputFiles({name:"report.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({modules:[{tool:"trivy",status:"completed",findings:1}],batches:[{findings:[{tool:"trivy",ruleId:"CVE-test",location:"Dockerfile",severity:"high",title:"Dependency alert"}]}]}))});
   await page.locator("#importForm button").click();
-  await page.locator("#findings").getByText(/Dependency alert/).waitFor();
+  await open(page,"achados");await page.locator("#findings").getByText(/Dependency alert/).waitFor();
+  await open(page,"inicio");await page.locator("#agora h2").getByText("Dependency alert").waitFor();
+  await open(page,"coletores");
   await page.locator("#securityName").fill("Sensor E2E");
   await page.locator("#securitySource").selectOption("suricata");
   await page.locator("#securityForm button").click();
@@ -93,14 +98,14 @@ test("FluxOpen Workspace: login, project, asset and finding import through real 
   const token=(await page.locator("#securitySecret").innerText()).split(" ")[0];
   const response=await worker.fetch(new Request(origin+"/api/saas/security/events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({events:[{id:"e2e-1",source:"suricata",kind:"alert",severity:"high",summary:"E2E security signal",observed:Math.floor(Date.now()/1000)}]})}),env);
   assert.equal(response.status,200);
-  await page.locator("#refreshIncidents").click();
+  await open(page,"incidentes");await page.locator("#refreshIncidents").click();
   const incident=page.locator("#incidents li").filter({hasText:"E2E security signal"});
   await incident.waitFor();
   await incident.getByRole("button",{name:"Marcar como lido"}).click();
   await page.locator("#incidentUnread").getByText("0 notificações não lidas").waitFor();
   await incident.getByRole("button",{name:"Encerrar"}).click();
   await incident.getByRole("button",{name:"Reabrir"}).waitFor();
-  await page.locator("#overviewStats").getByText("Incidentes em aberto: 0").waitFor();
+  await open(page,"geral");await page.locator("#overviewStats").getByText("Incidentes em aberto: 0").waitFor();
   assert.deepEqual(errors,[]);
   const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
   assert.ok(size.scroll<=size.viewport+2,JSON.stringify(size));
@@ -127,25 +132,32 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
   await page.locator("#signupPassword").fill("uma-senha-bem-longa-1");await page.locator("#signupTerms").check();
   await page.locator("#signupForm button").click();
-  await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
-  await page.locator("#projectName").fill("Site da padaria");await page.locator("#projectForm button").click();
-  await page.getByRole("button",{name:"Abrir",exact:true}).click();
-  await page.locator("#locator").fill("https://padaria-aurora.com.br/");await page.locator("#assetForm button").click();
-  await page.locator("#assets").getByText("Domínio não verificado").waitFor();
+  await page.locator("#quickSite").waitFor();
+  await open(page,"plano");await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
+  await open(page,"inicio");await page.locator("#quickSite").fill("padaria-aurora.com.br");await page.locator("#quickForm button").click();
+  await page.locator("#assets").getByText("Falta confirmar que é seu").waitFor();
+  await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
   await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
-  await page.getByRole("button",{name:"Gerar TXT"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
-  await page.getByRole("button",{name:"Verificar TXT"}).click();await page.locator("#challengeText").getByText("Controle DNS verificado").waitFor();
-  await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
-  await page.locator("#scanForm button").first().click();await page.locator("#scans").getByText("Em andamento").waitFor();
+  await page.getByRole("button",{name:"Gerar registro"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
+  await page.getByRole("button",{name:"Já criei, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
+  await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
+  await page.locator("#scanForm button").first().click();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
+  await open(page,"auditar");await page.locator("#scans").getByText("Em andamento").waitFor();
   const o=orders[0],done=await worker.fetch(new Request(origin+"/api/executor/callback",{method:"POST",headers:{authorization:"Bearer "+o.token},body:JSON.stringify({id:o.id,url:o.url,mode:o.mode,status:"completed",modules:o.tools.map(tool=>({tool,status:"ok",excerpt:""})),findings:[{tool:"zap",rule_id:"10038",severity:"medium",title:"Content Security Policy Header Not Set",url:o.url}]})}),env);
   assert.equal(done.status,200);
   await page.locator("#refreshScans").click();await page.locator("#scans").getByText("Concluída").waitFor();
-  await page.getByRole("button",{name:"Ver resultado"}).click();await page.locator("#scans").getByText(/1 alertas/).waitFor();
-  await page.locator("#findings").getByText("Média").waitFor();
-  await page.getByRole("button",{name:"Por onde eu começo?"}).click();await page.locator("#chat").getByText("Comece pelo cabeçalho CSP.").waitFor();
+  await page.getByRole("button",{name:"Ver resultado"}).click();await page.locator("#scans").getByText(/1 alerta/).waitFor();
+  await open(page,"achados");await page.locator("#findings").getByText("Média").waitFor();
+  // The block, the number and the first card come from the same finding, with the priority used by the report.
+  await open(page,"inicio");await page.locator("#agora").getByText("Falta limitar scripts de fora").waitFor();
+  assert.equal(await page.locator("#numero").textContent(),"1");assert.equal(await page.locator(".placa.fora").count(),1);assert.equal(await page.locator(".placa.vazia").count(),0);
+  await page.getByRole("link",{name:"Ver como corrigir"}).click();await page.locator("#problema").getByText("Corrija primeiro").waitFor();
+  await page.getByRole("button",{name:"Corrigido",exact:true}).click();await page.locator(".placa.espera").waitFor({state:"attached"});
+  assert.equal(await page.locator(".placa.fora").count(),0);await page.locator("#agora").getByText("Você marcou as correções").waitFor();
+  await open(page,"ajuda");await page.getByRole("button",{name:"Por onde eu começo?"}).click();await page.locator("#chat").getByText("Comece pelo cabeçalho CSP.").waitFor();
   if(process.env.SHOTS){
-   await page.locator("#sections").scrollIntoViewIfNeeded();
-   for(const [n,id] of [["auditoria","s-audits"],["assistente","s-assistant"],["achados","s-findings"]]){await page.evaluate(i=>document.getElementById(i).scrollIntoView({behavior:"instant"}),id);await page.waitForTimeout(150);await page.screenshot({path:process.env.SHOTS+"/"+n+".png"})}
+   for(const n of ["inicio","auditar","ajuda","achados","avisos","mais"]){await open(page,n);await page.waitForTimeout(700);await page.screenshot({path:process.env.SHOTS+"/"+n+".png"})}
+   await open(page,"inicio");
    await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/desktop.png"});await page.setViewportSize({width:390,height:844});
   }
   assert.deepEqual(errors,[]);
