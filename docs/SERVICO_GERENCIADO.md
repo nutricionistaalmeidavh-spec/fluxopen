@@ -17,6 +17,7 @@ Não há senha compartilhada entre o painel e o Modal. A chave privada fica no D
 | Variável | Para quê |
 | --- | --- |
 | `MODAL_EXECUTOR_URL` | Endereço do executor. Sem ela, o painel administrativo segue no GitHub Actions |
+| `SITE_ORIGIN` | Endereço público dos clientes (página de venda na raiz e `/saas`). O painel do dono não abre nele |
 | `PUBLIC_ORIGIN` | Endereço do painel, usado no monitoramento automático |
 | `SAAS_SIGNUP` | `1` abre o cadastro público. Desligado por padrão |
 | `SAAS_DAILY_SCAN_LIMIT` | Teto diário de auditorias de todos os clientes (padrão 60), protege o custo do Modal |

@@ -284,6 +284,28 @@ test("denúncia e bloqueio de site e de conta",async t=>{
  await block({kind:"account",value:a.workspace,remove:true});assert.equal((await start()).status,201);
  assert.equal((await api(env,"admin/trust/report","POST",{id:d.reports[0].id},adm)).status,200);assert.equal((await view()).reports.length,0);
 });
+test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo endereço técnico",async t=>{
+ const S="https://seguranca.empresa-teste.com.br",env=fixture({SITE_ORIGIN:S,SAAS_GH_CALLBACK_URL:O+"/saas"}),orders=executor(t,env);
+ const at=(base,path,o={})=>worker.fetch(new Request(base+path,{redirect:"manual",...o}),env);
+ const home=await at(S,"/"),html=await home.text();assert.equal(home.status,200);assert.ok(html.includes("Criar conta grátis")&&html.includes('rel="canonical" href="'+S+'/"'));
+ assert.ok(!(await (await at(O,"/")).text()).includes("Criar conta grátis"));
+ for(const [b,p,to] of [[O,"/blindora",S+"/"],[O,"/termos",S+"/termos"],[S,"/blindora",S+"/"]])assert.equal((await at(b,p)).headers.get("location"),to);
+ for(const p of ["/api/session","/api/targets"])assert.equal((await at(S,p)).status,404,p);
+ assert.equal((await at(S,"/api/login",{method:"POST",body:"{}"})).status,404);
+ assert.ok(!(await (await at(S,"/saas")).text()).includes("Painel administrativo"));
+ assert.equal((await at(S,"/denuncia",{method:"POST",headers:{origin:S,"content-type":"application/x-www-form-urlencoded"},body:"site=loja.com.br&contato=dono@e.com&mensagem=teste+sem+permissao"})).status,201);
+ const go=async(path,method,body,s)=>{const r=await at(S,"/api/saas/"+path,{method,headers:{origin:S,"content-type":"application/json",...(s?{cookie:s.cookie,"x-csrf-token":s.csrf}:{})},body:body&&JSON.stringify(body)});return {status:r.status,j:await r.json(),cookie:(r.headers.get("set-cookie")||"").split(";")[0]}};
+ const up=await go("signup","POST",{email:"c@e.com",name:"C",password:PASS,terms:true});assert.equal(up.status,201);const s={cookie:up.cookie,csrf:up.j.csrf};
+ const pid=(await go("projects","POST",{name:"P"},s)).j.id,asset=(await go(`projects/${pid}/assets`,"POST",{kind:"web",environment:"production",locator:"https://loja.empresa-teste.com.br/"},s)).j;
+ const c=await go(`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"challenge",relation:"owner",responsible:"Ana Dona"},s);env.SAAS_RESOLVE_TXT=async()=>[c.j.value];
+ await go(`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},s);
+ assert.equal((await go(`projects/${pid}/scans`,"POST",{assetId:asset.id,mode:"passive",authorized:true},s)).status,201);assert.equal(orders[0].origin,O);
+ // GitHub returns to the registered technical address, which sends only customers to their own domain.
+ const state="a".repeat(64),w=(await env.DB.prepare("SELECT id FROM saas_workspaces").bind().first()).id;
+ await env.DB.prepare("INSERT INTO saas_github_oauth(state,session_id,workspace_id,project_id,verifier,expires) VALUES(?,?,?,?,?,9999999999)").bind(state,"x",w,pid,"v").run();
+ assert.equal((await at(O,`/saas?code=abc&state=${state}`)).headers.get("location"),S+`/saas?code=abc&state=${state}`);
+ assert.equal((await at(O,`/saas?code=abc&state=${"b".repeat(64)}`)).status,200);assert.equal((await at(O,"/saas")).status,200);
+});
 test("página de venda: preços do produto, dados da empresa e cadastro só quando aberto",async()=>{
  const env=fixture({LEGAL_NAME:"Empresa <b>",LEGAL_DOCUMENT:"CNPJ 00",LEGAL_EMAIL:"oi@e.com"}),on=await call(env,"/blindora");
  assert.equal(on.status,200);assert.match(on.j,/39,90/);assert.match(on.j,/119,90/);assert.ok(on.j.includes("Empresa &lt;b&gt;, CNPJ 00"));assert.ok(on.j.includes('href="/saas#criar-conta"'));assert.ok(!on.j.includes("undefined"));

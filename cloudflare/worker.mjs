@@ -1,5 +1,6 @@
 import {deliverDigests} from "./saas-mail.mjs";
 import {SAAS_HTML} from "./saas-panel.mjs";
+import {siteOrigin,isSite,customerCallback} from "./site.mjs";
 import {landingPage,landingFont,LANDING_CSP} from "./landing.mjs";
 import {abusePage} from "./legal.mjs";
 import {fileReport,purgeTrust} from "./saas-trust.mjs";
@@ -304,8 +305,17 @@ export default {
   async fetch(req,env) {
     const url=new URL(req.url),path=url.pathname,method=req.method;
     try {
-      if(path==="/saas"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(SAAS_HTML);}
-      if(path==="/blindora"&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
+      const site=siteOrigin(env),onSite=isSite(env,url);
+      if(site&&method==="GET"&&(onSite?path==="/blindora":["/blindora","/denuncia","/termos","/privacidade"].includes(path)))return new Response(null,{status:302,headers:{...BASE_HEADERS,Location:site+(path==="/blindora"?"/":path)}});
+      // The customer address never exposes the owner's panel or its API.
+      if(onSite&&path.startsWith("/api/")&&!path.startsWith("/api/saas/"))fail(404,"Rota não encontrada");
+      if(path==="/saas"&&method==="GET"){
+        if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
+        if(onSite)return content(SAAS_HTML.replace('<a href="/">Painel administrativo</a>','<a href="/">Conhecer a Blindora</a>'));
+        const back=await customerCallback(env,url);
+        return back?new Response(null,{status:302,headers:{...BASE_HEADERS,Location:back}}):content(SAAS_HTML);
+      }
+      if((path==="/blindora"||onSite&&path==="/")&&method==="GET"){if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");return content(landingPage(env),200,{"Content-Security-Policy":LANDING_CSP,"Cache-Control":"public, max-age=300"});}
       if(path==="/blindora/fonte.woff2"&&method==="GET")return landingFont(BASE_HEADERS);
       if(path==="/denuncia"&&["GET","POST"].includes(method)){
         if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");

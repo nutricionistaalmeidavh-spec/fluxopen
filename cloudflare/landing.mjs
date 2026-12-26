@@ -2,6 +2,7 @@
 import {PLANS} from "./saas-plans.mjs";
 import {KNOWLEDGE} from "./friendly.mjs";
 import {operator} from "./legal.mjs";
+import {siteOrigin} from "./site.mjs";
 import {FONT_BASE64} from "./landing-font.mjs";
 export const LANDING_CSP="default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 export const landingFont=headers=>new Response(Uint8Array.from(atob(FONT_BASE64),c=>c.charCodeAt(0)),{headers:{...headers,"Content-Type":"font/woff2","Cache-Control":"public, max-age=31536000, immutable"}});
@@ -29,7 +30,7 @@ export function landingPage(env){
   ["O plano renova sozinho?","Não. Cada pagamento por Pix ou cartão libera 32 dias. Para continuar, você paga de novo no painel. Se não pagar, a conta volta ao plano grátis."],
   ["E se eu desistir?",`Você tem 7 dias depois do pagamento para pedir o dinheiro de volta, ${contact}.`]
  ];
- return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blindora: auditoria de segurança para sites</title><meta name="description" content="A Blindora audita a segurança do seu site e entrega um relatório em português, com o que corrigir primeiro. Comece grátis."><meta property="og:title" content="Blindora: auditoria de segurança para sites"><meta property="og:description" content="Descubra o que corrigir no seu site, em português claro."><meta name="theme-color" content="#0a4a43">
+ return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blindora: auditoria de segurança para sites</title><meta name="description" content="A Blindora audita a segurança do seu site e entrega um relatório em português, com o que corrigir primeiro. Comece grátis."><meta property="og:title" content="Blindora: auditoria de segurança para sites"><meta property="og:description" content="Descubra o que corrigir no seu site, em português claro.">${siteOrigin(env)?`<link rel="canonical" href="${siteOrigin(env)}/"><meta property="og:url" content="${siteOrigin(env)}/">`:""}<meta name="theme-color" content="#0a4a43">
 <style>
 @font-face{font-family:Bricolage;src:url(/blindora/fonte.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{--deep:#0a4a43;--brand:#0b6b60;--mist:#e3efec;--paper:#fff;--ink:#13282a;--soft:#4d6263;--line:#cddcd9;--alert:#a61b29}

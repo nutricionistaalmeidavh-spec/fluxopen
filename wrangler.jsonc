@@ -28,6 +28,9 @@
       "vars": {
         "SAAS_ENABLED": "1",
         "SAAS_SIGNUP": "1",
+        // Endereço público dos clientes. O domínio é ligado ao Worker na Cloudflare (Domains & Routes).
+        // PUBLIC_ORIGIN continua no workers.dev: painel do dono (Face ID), GitHub e executor.
+        "SITE_ORIGIN": "https://blindora.artisys.dev",
         "LEGAL_NAME": "ArtiSys (45.263.785 Victor Henrique de Almeida)",
         "LEGAL_DOCUMENT": "CNPJ 45.263.785/0001-23",
         "LEGAL_ADDRESS": "Avenida Afonso Valera, 250, Recreio das Acácias, Ribeirão Preto/SP, CEP 14098-561",
