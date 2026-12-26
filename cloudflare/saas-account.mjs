@@ -1,11 +1,12 @@
 // Self-service account: sign-up, password, team, export and deletion of the customer's own data.
 import {q,now,fail,random,passwordHash,equal,batch,permit} from "./saas-core.mjs";
 import {TERMS_VERSION} from "./legal.mjs";
-const MIN=16;
+import {weakPassword} from "./password.mjs";
+const requireStrong=(password,email)=>{const why=weakPassword(password,email);if(why)fail(422,why)};
 export async function signup(env,req,{email,name,password,terms}){
  if(env.SAAS_SIGNUP!=="1")fail(403,"O cadastro está fechado. Fale com o suporte.");
  if(terms!==true)fail(422,"Aceite os termos de uso e a política de privacidade");
- if(password.length<MIN)fail(422,"Use uma senha com pelo menos "+MIN+" caracteres");
+ requireStrong(password,email);
  if(!await permit(env,"signup:"+String(req.headers.get("cf-connecting-ip")||"unknown"),5))fail(429,"Muitos cadastros deste endereço. Aguarde uma hora.");
  if(await q(env,"SELECT id FROM saas_users WHERE email=?",email).first())fail(409,"Não foi possível criar a conta com este e-mail. Se ela já existe, entre ou recupere o acesso.");
  const w=crypto.randomUUID(),u=crypto.randomUUID(),salt=random(),hash=await passwordHash(password,salt),t=now();
@@ -22,7 +23,7 @@ async function confirmPassword(env,user,password){
  if(typeof password!=="string"||password.length>128||!equal(await passwordHash(password,row.salt),row.password_hash))fail(403,"Senha atual incorreta");
 }
 export async function changePassword(env,user,b){
- if(typeof b.password!=="string"||b.password.length<MIN||b.password.length>128)fail(422,"Use uma senha com pelo menos "+MIN+" caracteres");
+ requireStrong(b.password);
  await confirmPassword(env,user,b.current);
  const salt=random();
  // The schema trigger ends every session of this user.

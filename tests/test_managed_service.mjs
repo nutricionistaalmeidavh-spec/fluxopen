@@ -328,3 +328,23 @@ test("painel: fonte própria liberada, guia igual ao relatório e nenhum id repe
  const ids=[...SAAS_HTML.split("<script>")[0].matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  assert.equal(SAAS_HTML.split('<a href="/">Painel administrativo</a>').length,2);
 });
+test("one password rule: ten characters and nothing that is easy to guess",async()=>{
+ const {weakPassword}=await import("../cloudflare/password.mjs");
+ for(const p of ["curta","senha12345","Fl4mengo2026!","1234567890","qwertyuiop","brasilbrasil1","P@ssw0rd123","aaaaaaaaaa1"])assert.ok(weakPassword(p),p);
+ assert.ok(weakPassword("ana.paula99","ana.paula@e.com"));assert.ok(weakPassword(undefined));assert.ok(weakPassword("x".repeat(129)));
+ for(const p of ["cafe-azul-22","Trator!Verde8",PASS])assert.equal(weakPassword(p),"",p);
+ const env=fixture(),bad="senha12345";
+ assert.equal((await api(env,"signup","POST",{email:"p@e.com",name:"P",password:bad,terms:true})).status,422);
+ const up=await api(env,"signup","POST",{email:"p@e.com",name:"P",password:"cafe-azul-22",terms:true});assert.equal(up.status,201);
+ const s={cookie:up.cookie,csrf:up.j.csrf};
+ assert.equal((await api(env,"members","POST",{email:"q@e.com",password:bad,role:"member"},s)).status,422);
+ assert.equal((await api(env,"password","POST",{current:"cafe-azul-22",password:bad},s)).status,422);
+});
+test("the domain code is kept for a week and comes back with the site list",async t=>{
+ const env=fixture(),s=await account(env,"a@e.com"),p=(await api(env,"projects","POST",{name:"P"},s)).j,a=(await api(env,"projects/"+p.id+"/assets","POST",{kind:"web",environment:"production",locator:"https://loja.empresa-teste.com.br/"},s)).j;
+ const list=async()=>(await api(env,"projects/"+p.id+"/assets","GET",undefined,s)).j[0].challenge;
+ assert.equal(await list(),null);
+ const c=(await api(env,"projects/"+p.id+"/authorization","POST",{assetId:a.id,action:"challenge",relation:"owner",responsible:"Ana Lima"},s)).j;
+ assert.equal(await list(),c.value);assert.ok(c.expires>Date.now()/1000+6*86400);
+ await env.DB.prepare("UPDATE saas_authorizations SET expires=1").bind().run();assert.equal(await list(),null);
+});

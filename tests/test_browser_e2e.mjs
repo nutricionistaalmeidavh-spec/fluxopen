@@ -130,7 +130,9 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await page.goto(origin+"/saas#plano-pro");
   await page.locator("#signupName").waitFor();
   await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
-  await page.locator("#signupPassword").fill("uma-senha-bem-longa-1");await page.locator("#signupTerms").check();
+  assert.equal(await page.locator("#loginForm").isVisible(),false);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/cadastro.png"});
+  await page.locator("#signupTerms").check();await page.locator("#signupPassword").fill("senha12345");await page.locator("#signupForm button").click();
+  await page.locator("#message").getByText(/fácil de adivinhar/).waitFor();await page.locator("#signupPassword").fill("pao-de-queijo-7");
   await page.locator("#signupForm button").click();
   await page.locator("#quickSite").waitFor();
   await open(page,"plano");await page.locator("#usage").getByText(/0 de 1 auditoria grátis/).waitFor();
@@ -140,6 +142,11 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   await open(page,"avisos");await page.locator("#precisa").getByText("Confirme que padaria-aurora.com.br é seu").waitFor();await open(page,"sites");
   await page.locator("#authAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#authRelation").selectOption("employee");await page.locator("#authResponsible").fill("Ana Lima");await page.locator("#authReference").fill("Site próprio da empresa");
   await page.getByRole("button",{name:"Gerar registro"}).click();await page.locator("#challengeText").getByText(/_fluxopen-verification.padaria-aurora.com.br/).waitFor();
+  // The same code is there after closing and coming back.
+  const code=await page.locator("#challengeText dd").nth(2).textContent();assert.equal(await page.locator("#authDeclare").isVisible(),false);
+  await page.reload();await open(page,"inicio");await page.locator("#agora").getByText("Já criou o registro no domínio?").waitFor();if(process.env.SHOTS)await page.waitForTimeout(1500);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-inicio.png"});
+  await open(page,"sites");await page.locator("#challengeText dd").nth(2).waitFor();assert.equal(await page.locator("#challengeText dd").nth(2).textContent(),code);
+  if(process.env.SHOTS){await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.waitForTimeout(1500);await page.screenshot({path:process.env.SHOTS+"/codigo.png"});await page.setViewportSize({width:1280,height:820});await page.locator("#confirmar").evaluate(n=>n.scrollIntoView({behavior:"instant"}));await page.screenshot({path:process.env.SHOTS+"/codigo-d.png"});await page.setViewportSize({width:390,height:844})}
   await page.getByRole("button",{name:"Já criei, pode conferir"}).click();await page.locator("#challengeText").getByText("Site confirmado.").waitFor();
   await open(page,"auditar");await page.locator("#scanAsset").selectOption({label:"https://padaria-aurora.com.br/"});await page.locator("#scanAuthorized").check();
   await page.locator("#scanForm button").first().click();await page.locator("#message").getByText("Auditoria iniciada").waitFor();await page.locator("#agora").getByText("Conferindo placa por placa").waitFor();assert.equal(await page.locator("#bloco.auditando").count(),1);
