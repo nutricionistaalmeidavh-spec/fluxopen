@@ -15,12 +15,19 @@ O site é um bloco blindado feito de placas. As placas são as mesmas camadas co
 | Grafite, encaixada | A ferramenta rodou e não deu alerta, ou a correção foi confirmada |
 | Só o contorno | Ainda não foi conferida |
 
-O número, a lista do Início e as placas saem da mesma função, `problems()`. Achados iguais em vários lugares contam uma vez. A prioridade é a do relatório (`KNOWLEDGE`, em `friendly.mjs`); achado alto ou crítico sobe para "Corrija primeiro". Nunca dizer que o site está seguro.
+O número, a lista do Início e as placas saem da mesma função, `problems()`. Achados iguais em vários lugares contam uma vez. A prioridade é a do relatório (`KNOWLEDGE`, em `knowledge.mjs`); achado alto ou crítico sobe para "Corrija primeiro". Nunca dizer que o site está seguro.
 
 ## Arquivos
 - `panel-style.mjs`: cores, letras e componentes.
 - `panel-guide.mjs`: o que o cliente lê em cada achado. `GUIDE` tem texto próprio; `SUBJECTS` explica os outros por assunto, e a última regra pega tudo.
 - `landing-font.mjs`: Bricolage, a mesma letra da página de venda.
+
+## Relatório baixado
+`report-layout.mjs`. Um arquivo só, sem script, com a letra embutida. Usa as cores, as placas, os textos e a ordem do painel.
+- **Primeira folha, para o dono:** quantos pontos, por onde começar, quem resolve e se a auditoria terminou.
+- **Prioridades:** cada ponto com o que pode acontecer e a mensagem pronta. O técnico fica recolhido.
+- **Plano de ação:** separado por quem resolve, com caixa para marcar no papel.
+- **Impresso ou em PDF:** folha A4, sem os registros técnicos.
 
 ## Regras
 - **Letra:** Bricolage, igual à página de venda. Título grande e justo, texto normal. Nada menor que 14 px.

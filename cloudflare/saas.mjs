@@ -321,7 +321,7 @@ export async function handleSaas(req,env,adminAuth){
    if(sid&&method==="GET"){
     const r=await scanReport(env,user,pid,sid,html?"html":"json");
     if(!html)return json(r.report);
-    return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
+    return new Response(r.html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; font-src data:; sandbox","Content-Disposition":'attachment; filename="'+r.name+'"'}});
    }
   }
   const activeRequest=path.match(/^projects\/([a-f0-9-]{36})\/active-request$/);

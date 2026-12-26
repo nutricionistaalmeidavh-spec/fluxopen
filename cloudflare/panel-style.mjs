@@ -1,7 +1,7 @@
 // Visual language of the customer panel: the same type, colours and plates as the sales page (landing.mjs). Rules in DESIGN.md.
 import {PLATES,ICONS} from "./panel-guide.mjs";
 // One plate, drawn once and moved by CSS: top (.t), edge (.l), icon (.i) and the alert pin (.p) of a problem.
-const TOP="M30 61.75L124 13.25Q140 5 156 13.25L250 61.75Q266 70 250 78.25L156 126.75Q140 135 124 126.75L30 78.25Q14 70 30 61.75Z",SIDE="M22 70H258V77Q257 81 250 85.25L156 133.75Q140 142 124 133.75L30 85.25Q23 81 22 77Z";
+export const TOP="M30 61.75L124 13.25Q140 5 156 13.25L250 61.75Q266 70 250 78.25L156 126.75Q140 135 124 126.75L30 78.25Q14 70 30 61.75Z",SIDE="M22 70H258V77Q257 81 250 85.25L156 133.75Q140 142 124 133.75L30 85.25Q23 81 22 77Z";
 const plate=i=>`<div class="placa" data-i="${i}" style="--y:${i*40}px;--d:${(5-i)*80}ms"><svg width="280" height="170" viewBox="0 0 280 170"><path class="l" d="${SIDE}"/><path class="t" d="${TOP}"/><g pointer-events="none"><path class="i" transform="matrix(.63 -.325 .63 .325 14 70)" d="${ICONS[PLATES[i]]}"/><ellipse class="p" cx="140" cy="118" rx="12" ry="6.6"/></g></svg></div>`;
 export const BLOCK=`${[5,4,3,2,1,0].map(plate).join("")}<svg id="luz" width="340" height="190" viewBox="-30 -10 340 190"><path d="M-22 70L140 -14L302 70L140 154Z" fill="#a9c7e8" fill-opacity=".2" stroke="#e3f0ff" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
 export const PANEL_CSS=`@font-face{font-family:Bricolage;src:url(/blindora/fonte.woff2) format("woff2");font-weight:200 800;font-display:swap}

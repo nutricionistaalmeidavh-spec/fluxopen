@@ -270,7 +270,7 @@ async function downloadReport(env,id,format) {
   const headers={"Content-Disposition":'attachment; filename="'+friendlyReportFilename(report,format)+'"'};
   if(format==="json")return json(report,200,headers);
   if(format!=="html")fail(422,"Formato inválido");
-  return content(renderFriendlyHtml(report),200,headers);
+  return content(renderFriendlyHtml(report),200,{...headers,"Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; font-src data:; sandbox"});
 }
 async function callback(req,env) {
   if(!env.SCAN_SIGNING_SECRET||env.SCAN_SIGNING_SECRET.length<32)fail(503,"Assinatura de retorno não configurada");
