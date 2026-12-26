@@ -185,19 +185,22 @@ async function finishGithub(){
  const result=await api("github/finish","POST",{state,code});
  const project=await api("projects/"+result.projectId);
  await openProject(project,"github");
+ explainGithub(result.repositories.length,result.installUrl);
  if(!result.repositories.length){
-  msg("Instale a Blindora nos repositórios desejados e depois selecione Conectar GitHub.");
-  if(result.installUrl){
-   const link=document.createElement("a");link.href=result.installUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Instalar ou configurar no GitHub";githubControls.append(link);
-  }
   return;
  }
  listGithubChoices(result.repositories,state,project.id);
 }
+/** GitHub only lists the repositories where Blindora is installed, so the way to add another is always there. */
+function explainGithub(count,installUrl){
+ const box=el("div",undefined,"recado");box.append(el("strong",count?"Falta um passo: escolha o repositório":"Falta instalar a Blindora no GitHub"),el("div",count?"O GitHub já autorizou. Toque em Conectar no repositório que você quer. Esta lista vale por 10 minutos.":"O GitHub autorizou, mas a Blindora ainda não está em nenhum repositório. Instale, escolha os repositórios e depois toque em Conectar GitHub de novo."));
+ if(installUrl){const link=act(installUrl,count?"Não achou? Liberar outro repositório":"Instalar a Blindora no GitHub",count?"":"main");link.target="_blank";link.rel="noopener noreferrer";box.append(link);if(count)box.append(el("small","Depois de liberar, volte e toque em Conectar GitHub de novo."))}
+ githubControls.append(box);
+}
 function listGithubChoices(repositories,state,projectId){
  for(const repo of repositories){
   const item=document.createElement("li");item.textContent=repo.name;
-  item.append(button("Vincular",async()=>{
+  item.append(button("Conectar",async()=>{
    if(pid!==projectId)return;
    const linked=await api("github/select","POST",{state,choice:repo.id,projectId});
    githubChoices.replaceChildren();
@@ -224,13 +227,8 @@ async function finishAdminGithub(state){
  const session=await sessionResponse.json();
  if(!session.authenticated)throw Error("Entre novamente no painel e clique em Conectar GitHub.");
  const result=await api("github/admin/finish","POST",{state,code},session.csrf);
+ explainGithub(result.repositories.length,result.installUrl);
  if(!result.repositories.length){
-  msg("Instale a Blindora nos repositórios desejados e tente de novo pelo painel.");
-  if(result.installUrl){
-   const install=document.createElement("a");
-   install.href=result.installUrl;install.textContent="Instalar Blindora no GitHub";
-   githubControls.prepend(install,document.createElement("br"));
-  }
   return;
  }
  for(const repository of result.repositories){
