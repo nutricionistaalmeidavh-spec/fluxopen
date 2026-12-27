@@ -207,8 +207,9 @@ export async function handleSaas(req,env,adminAuth){
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
   if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",github:customerGithub(env),audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),payment:billingProvider(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
   if(path==="signup"&&method==="POST"){
-   origin(req);const b=await body(req);
-   return openSession(env,await signup(env,req,{email:emailOf(b.email),name:bounded(b.name,100),password:bounded(b.password,128),terms:b.terms}),201);
+   origin(req);const b=await body(req),email=emailOf(b.email);
+   // The form asks only for e-mail and password; the account starts named after the e-mail.
+   return openSession(env,await signup(env,req,{email,name:b.name===undefined?email.split("@")[0].slice(0,100):bounded(b.name,100),password:bounded(b.password,128),terms:b.terms}),201);
   }
   if(path==="subscription/webhook"&&method==="POST")return json(await billingWebhook(env,req,body));
   if(path==="security/events"&&method==="POST")return json(await agentEvents(req,env,body));

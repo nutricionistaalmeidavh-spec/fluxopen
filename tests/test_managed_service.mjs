@@ -384,7 +384,7 @@ test("domínio próprio: venda na raiz, painel do dono fora e auditoria pelo end
  assert.ok(!(await (await at(S,"/saas")).text()).includes("Painel administrativo"));
  assert.equal((await at(S,"/denuncia",{method:"POST",headers:{origin:S,"content-type":"application/x-www-form-urlencoded"},body:"site=loja.com.br&contato=dono@e.com&mensagem=teste+sem+permissao"})).status,201);
  const go=async(path,method,body,s)=>{const r=await at(S,"/api/saas/"+path,{method,headers:{origin:S,"content-type":"application/json",...(s?{cookie:s.cookie,"x-csrf-token":s.csrf}:{})},body:body&&JSON.stringify(body)});return {status:r.status,j:await r.json(),cookie:(r.headers.get("set-cookie")||"").split(";")[0]}};
- const up=await go("signup","POST",{email:"c@e.com",name:"C",password:PASS,terms:true});assert.equal(up.status,201);const s={cookie:up.cookie,csrf:up.j.csrf};
+ const up=await go("signup","POST",{email:"c@e.com",password:PASS,terms:true});assert.equal(up.status,201);const s={cookie:up.cookie,csrf:up.j.csrf};
  const pid=(await go("projects","POST",{name:"P"},s)).j.id,asset=(await go(`projects/${pid}/assets`,"POST",{kind:"web",environment:"production",locator:"https://loja.empresa-teste.com.br/"},s)).j;
  const c=await go(`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"challenge",relation:"owner",responsible:"Ana Dona"},s);env.SAAS_RESOLVE_TXT=async()=>[c.j.value];
  await go(`projects/${pid}/authorization`,"POST",{assetId:asset.id,action:"verify"},s);
@@ -560,6 +560,13 @@ test("confirmar sem DNS: etiqueta, texto só na rápida e nada fora do próprio 
  net({"https://a.com/":page("x".repeat(1_200_000)+code)});assert.equal(await pageProof(env,"a.com",code),"","para em 1 MB");
 });
 
+test("cadastro só com e-mail e senha, e exclusão confirmada pelo e-mail",async()=>{
+ const env=fixture(),up=await api(env,"signup","POST",{email:"Ana@e.com",password:PASS,terms:true});assert.equal(up.status,201,JSON.stringify(up.j));
+ const s={cookie:up.cookie,csrf:up.j.csrf};
+ assert.equal((await api(env,"organization","DELETE",{confirm:"",password:PASS},s)).status,422);
+ assert.equal((await api(env,"organization","DELETE",{confirm:"outra@e.com",password:PASS},s)).status,422);
+ assert.equal((await api(env,"organization","DELETE",{confirm:"ana@e.com",password:PASS},s)).status,200);
+});
 test("análise de código: desligada por padrão, só do repositório conectado, com cota e sem guardar o acesso",async t=>{
  const {generateKeyPairSync}=await import("node:crypto"),TOKEN="ghs_"+"z".repeat(40);
  const env=fixture({SAAS_GH_APP_ID:"77",SAAS_GH_PRIVATE_KEY:generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}}).privateKey});

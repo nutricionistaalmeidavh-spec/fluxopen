@@ -130,8 +130,8 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
    await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
   });
   await page.goto(origin+"/saas?site=padaria-aurora.com.br#plano-pro");
-  await page.locator("#signupName").waitFor();
-  await page.locator("#signupName").fill("Padaria Aurora");await page.locator("#signupEmail").fill("ana@example.org");
+  await page.locator("#signupEmail").waitFor();
+  await page.locator("#signupEmail").fill("ana@example.org");
   assert.equal(await page.locator("#loginForm").isVisible(),false);if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/cadastro.png"});
   await page.locator("#signupTerms").check();await page.locator("#signupPassword").fill("senha12345");await page.locator("#signupForm button").click();
   await page.locator("#message").getByText(/fácil de adivinhar/).waitFor();await page.locator("#signupPassword").fill("pao-de-queijo-7");

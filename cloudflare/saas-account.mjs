@@ -1,5 +1,5 @@
 // Self-service account: sign-up, password, team, export and deletion of the customer's own data.
-import {welcome} from "./saas-mail.mjs";
+import {welcome,notifySignup} from "./saas-mail.mjs";
 import {q,now,fail,random,passwordHash,equal,batch,permit} from "./saas-core.mjs";
 import {TERMS_VERSION} from "./legal.mjs";
 import {weakPassword} from "./password.mjs";
@@ -17,6 +17,8 @@ export async function signup(env,req,{email,name,password,terms}){
   q(env,"INSERT INTO saas_terms(user_id,version,accepted) VALUES(?,?,?)",u,TERMS_VERSION,t)
  ]);
  await welcome(env,{id:u,workspace_id:w});
+ // The account already exists: a mail failure must not turn the sign-up into an error.
+ try{await notifySignup(env,email)}catch{}
  return u;
 }
 async function confirmPassword(env,user,password){
@@ -84,7 +86,9 @@ export async function exportData(env,user){
 export async function removeOrganization(env,user,b,cancel){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  const w=user.workspace_id,org=await q(env,"SELECT name FROM saas_workspaces WHERE id=?",w).first();
- if(b.confirm!==org.name)fail(422,"Digite o nome da organização para confirmar");
+ // Accounts are named after the e-mail at sign-up, so the owner's own e-mail also confirms.
+ const typed=String(b.confirm??"").trim(),mine=(await q(env,"SELECT email FROM saas_users WHERE id=?",user.id).first())?.email;
+ if(!typed||(typed!==org.name&&typed.toLowerCase()!==mine))fail(422,"Digite o e-mail da conta para confirmar");
  await confirmPassword(env,user,b.password);
  // Never delete the account while a subscription could keep charging.
  await cancel(env,user);

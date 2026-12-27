@@ -20,6 +20,7 @@ export function compose(env,m){
   news:()=>["Blindora: algo novo em "+m.host,["A auditoria automática encontrou "+plural(m.count,"1 ponto novo","pontos novos")+" em "+m.host+"."+(!m.high?"":m.count===1?" Ele pede atenção logo.":" "+plural(m.high,"1 deles pede","deles pedem")+" atenção logo."),"O painel explica o que pode acontecer, quem resolve e a mensagem pronta para enviar."],"Ver o que mudou",panel],
   decision:()=>m.approved?["Testes ativos liberados em "+m.host,["Você já pode fazer a auditoria completa de "+m.host+". Tenha um backup recente antes de começar."],"Fazer auditoria completa",panel+"#auditar"]
    :["Testes ativos não liberados em "+m.host,["Não liberamos os testes ativos de "+m.host+".","Motivo: "+m.note,"A auditoria rápida continua disponível."],"Ver o site",panel+"#sites"],
+  signup:()=>["Novo cadastro na Blindora: "+m.email,["Uma conta gratuita foi criada com o e-mail "+m.email+".","A pessoa ainda pode não ter confirmado o e-mail."],"Ver clientes",(env.PUBLIC_ORIGIN||base)+"/saas#admin"],
   owner:()=>[(m.kind==="report"?"Denúncia recebida: ":"Pedido de testes ativos: ")+m.host,[m.kind==="report"?"Alguém denunciou uma auditoria em "+m.host+".":"Um cliente pediu a liberação dos testes ativos em "+m.host+".","Entre no painel do dono e abra Autorizações e denúncias."],"Abrir painel",(env.PUBLIC_ORIGIN||base)+"/saas#admin"]
  }[m.type];
  if(!mail)throw Error("Unknown message");
@@ -110,6 +111,10 @@ export async function notifyDecision(env,{user,host,approved,note}){
  if(!mailEnabled(env))return;
  const u=await q(env,"SELECT u.email FROM saas_users u JOIN saas_email_settings s ON s.user_id=u.id WHERE u.id=? AND s.verified_at>0",user).first();
  if(u)await quietly(env,{type:"decision",to:u.email,host,approved,note});
+}
+/** New account: own hourly limit, so a burst of sign-ups never silences complaints and active test requests. */
+export async function notifySignup(env,email){
+ if(mailEnabled(env)&&ADDRESS.test(env.LEGAL_EMAIL||"")&&await permit(env,"owner-signup",30))await quietly(env,{type:"signup",to:env.LEGAL_EMAIL,email});
 }
 export async function notifyOwner(env,kind,host){
  if(mailEnabled(env)&&ADDRESS.test(env.LEGAL_EMAIL||"")&&await permit(env,"owner",20))await quietly(env,{type:"owner",to:env.LEGAL_EMAIL,kind,host});
