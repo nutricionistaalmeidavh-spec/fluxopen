@@ -83,7 +83,9 @@ export async function exportData(env,user){
 export async function removeOrganization(env,user,b,cancel){
  if(user.role!=="owner")fail(403,"Apenas responsável");
  const w=user.workspace_id,org=await q(env,"SELECT name FROM saas_workspaces WHERE id=?",w).first();
- if(b.confirm!==org.name)fail(422,"Digite o nome da organização para confirmar");
+ // Accounts are named after the e-mail at sign-up, so the owner's own e-mail also confirms.
+ const typed=String(b.confirm??"").trim(),mine=(await q(env,"SELECT email FROM saas_users WHERE id=?",user.id).first())?.email;
+ if(!typed||(typed!==org.name&&typed.toLowerCase()!==mine))fail(422,"Digite o e-mail da conta para confirmar");
  await confirmPassword(env,user,b.password);
  // Never delete the account while a subscription could keep charging.
  await cancel(env,user);
