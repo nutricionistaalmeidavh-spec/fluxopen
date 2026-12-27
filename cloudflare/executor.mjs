@@ -46,14 +46,14 @@ async function keys(env){
 }
 export async function publicKey(env){return {kty:"OKP",crv:"Ed25519",x:(await keys(env)).x};}
 /** Sends one audit. The caller has already validated ownership, authorization and quota. */
-export async function dispatchAudit(env,{id,url,tools,mode,origin,kind,owned,server,accounts},fetcher=fetch){
+export async function dispatchAudit(env,{id,url,tools=[],mode,origin,kind,owned,server,accounts,repository,access},fetcher=fetch){
  const target=executorUrl(env);
  if(!target)fail(503,"Executor de auditorias ainda não configurado");
  if(tools.some(t=>![...HOSTED_PASSIVE,...HOSTED_ACTIVE,...HOSTED_EXTRA].includes(t)))fail(422,"SQLmap e Nikto não rodam no executor privado. Desmarque esses módulos.");
  const token=random(),t=now();
  await q(env,"INSERT INTO executor_tokens(scan_id,token_hash,kind,expires) VALUES(?,?,?,?)",id,await digest(token),kind,t+TOKEN_TTL).run();
  try{
-  const payload=b64(enc.encode(JSON.stringify({id,url,tools,mode,origin,token,issued:t,expires:t+600,...(owned===true?{owned:true}:{}),...(server===true?{server:true}:{}),...(accounts?{accounts}:{})})));
+  const payload=b64(enc.encode(JSON.stringify({id,...(repository?{kind:"repository",repository,access}:{url,tools,mode}),origin,token,issued:t,expires:t+600,...(owned===true?{owned:true}:{}),...(server===true?{server:true}:{}),...(accounts?{accounts}:{})})));
   const signature=b64(await crypto.subtle.sign({name:"Ed25519"},(await keys(env)).key,enc.encode(payload)));
   const res=await fetcher(target,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({payload,signature}),redirect:"manual",signal:AbortSignal.timeout(45000)});
   if(!res.ok){
@@ -91,8 +91,7 @@ export async function expireAudits(env){
  const t=now(),message="O executor não devolveu o relatório a tempo. Dispare novamente.";
  const expired=(await q(env,"SELECT scan_id,kind FROM executor_tokens WHERE expires<=? LIMIT 20",t).all()).results;
  for(const e of expired){
-  const table=e.kind==="saas"?"saas_scans":"scans";
-  await q(env,"UPDATE "+table+" SET status='failed',error=?,updated=? WHERE id=? AND status IN ('queued','running')",message,t,e.scan_id).run();
+  for(const table of e.kind==="saas"?["saas_scans","saas_code_scans"]:["scans"])await q(env,"UPDATE "+table+" SET status='failed',error=?,updated=? WHERE id=? AND status IN ('queued','running')",message,t,e.scan_id).run();
   await q(env,"DELETE FROM executor_tokens WHERE scan_id=?",e.scan_id).run();
  }
  return expired.length;

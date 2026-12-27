@@ -5,9 +5,9 @@ import {q,now,fail,batch,equal} from "./saas-core.mjs";
 // quick: observes only, up to 2 minutes. full: with active tests, up to 5 minutes. Quick audits started by the
 // schedule are limited by sites and frequency, never by quickPerMonth.
 export const PLANS={
- core:{name:"Grátis",price:0,domains:1,quickPerMonth:1,fullPerMonth:0,checks:10,active:false,schedule:null,dailySites:0,aiPerDay:10},
- pro:{name:"Pro",price:39.90,domains:5,quickPerMonth:20,fullPerMonth:10,checks:16,active:true,schedule:"weekly",dailySites:0,aiPerDay:100},
- agency:{name:"Agência",price:119.90,domains:25,quickPerMonth:100,fullPerMonth:50,checks:16,active:true,schedule:"daily",dailySites:5,aiPerDay:400}
+ core:{name:"Grátis",price:0,domains:1,quickPerMonth:1,fullPerMonth:0,codePerMonth:0,checks:10,active:false,schedule:null,dailySites:0,aiPerDay:10},
+ pro:{name:"Pro",price:39.90,domains:5,quickPerMonth:20,fullPerMonth:10,codePerMonth:10,checks:16,active:true,schedule:"weekly",dailySites:0,aiPerDay:100},
+ agency:{name:"Agência",price:119.90,domains:25,quickPerMonth:100,fullPerMonth:50,codePerMonth:50,checks:16,active:true,schedule:"daily",dailySites:5,aiPerDay:400}
 };
 const order=["core","pro","agency"];
 export async function entitlement(env,w){

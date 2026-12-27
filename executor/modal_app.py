@@ -55,6 +55,25 @@ scan_image = (modal.Image.from_registry("ghcr.io/zaproxy/zaproxy:stable", setup_
     .add_local_file("executor/__init__.py", "/root/executor/__init__.py")
     .add_local_file("executor/modal_app.py", "/root/executor/modal_app.py"))
 
+# Reads code only: no web scanner here, and nothing of the repository is installed or run.
+code_image = (modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git", "curl", "ca-certificates")
+    .run_commands(
+        "curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tgz",
+        "curl -fsSL https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64 -o /usr/local/bin/osv-scanner",
+        "curl -fsSL https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86 -o /usr/local/bin/opengrep",
+        "echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz' | sha256sum -c -",
+        "echo '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  /usr/local/bin/osv-scanner' | sha256sum -c -",
+        "echo 'c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  /usr/local/bin/opengrep' | sha256sum -c -",
+        "tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && rm /tmp/gitleaks.tgz && chmod +x /usr/local/bin/osv-scanner /usr/local/bin/opengrep",
+        "gitleaks version && osv-scanner --version && opengrep --version",
+    )
+    .add_local_dir("scanner", "/root/scanner", ignore=["__pycache__"])
+    .add_local_dir("rules", "/root/rules")
+    .add_local_file("executor/manifest.py", "/root/executor/manifest.py")
+    .add_local_file("executor/__init__.py", "/root/executor/__init__.py")
+    .add_local_file("executor/modal_app.py", "/root/executor/modal_app.py"))
+
 app = modal.App("blindora-executor", include_source=False)
 seen = modal.Dict.from_name("blindora-executor-seen", create_if_missing=True)
 
@@ -73,7 +92,7 @@ def limit_report(report):
 
 def deliver(order, report, attempts=5):
     from executor.manifest import CALLBACK_PATH, NoRedirect
-    body = json.dumps(limit_report(report), ensure_ascii=False, separators=(",", ":")).encode()
+    body = json.dumps(report if order.get("kind") == "repository" else limit_report(report), ensure_ascii=False, separators=(",", ":")).encode()
     opener = urllib.request.build_opener(NoRedirect())
     for attempt in range(attempts):
         try:
@@ -116,6 +135,19 @@ def run_audit(order):
     return {"id": order["id"], "status": report["status"], "findings": len(report["findings"]), "delivered": delivered,
             "modules": [{k: m.get(k) for k in ("tool", "status", "seconds")} for m in report["modules"]]}
 
+@app.function(image=code_image, cpu=2, memory=2048, timeout=600, max_containers=2, retries=0,
+              single_use_containers=True, restrict_modal_access=True)
+def run_repository(order):
+    from scanner.repo_audit import audit_repository
+    try:
+        report = audit_repository(order)
+    except Exception as exc:  # The panel must always receive an outcome.
+        report = {"id": order["id"], "status": "failed", "commit": "", "modules": [], "findings": [],
+                  "error": "Falha no executor: " + type(exc).__name__}
+    delivered = deliver(order, report)
+    return {"id": order["id"], "status": report["status"], "findings": len(report["findings"]), "delivered": delivered,
+            "modules": report["modules"], "error": report["error"]}
+
 @app.function(image=web_image, max_containers=2, timeout=60)
 @modal.fastapi_endpoint(method="POST", label="blindora-executor", docs=False)
 def submit(body: dict):
@@ -124,10 +156,11 @@ def submit(body: dict):
     from security import normalize_target
     try:
         order = verify(body, ORIGINS)
-        order["url"] = normalize_target(order["url"], resolve=True)
+        if order.get("kind") != "repository":
+            order["url"] = normalize_target(order["url"], resolve=True)
     except (Rejected, ValueError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)[:200])
     if not seen.put(order["id"], int(time.time()), skip_if_exists=True):
         raise HTTPException(status_code=409, detail="Auditoria já recebida")
-    call = run_audit.spawn(order)
+    call = (run_repository if order.get("kind") == "repository" else run_audit).spawn(order)
     return {"accepted": True, "id": order["id"], "call": call.object_id}

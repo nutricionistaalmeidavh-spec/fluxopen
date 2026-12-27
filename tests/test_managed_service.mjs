@@ -559,3 +559,50 @@ test("confirmar sem DNS: etiqueta, texto só na rápida e nada fora do próprio 
  net({"https://a.com/":page(tag,"text/plain")});assert.equal(await pageProof(env,"a.com",code),"");
  net({"https://a.com/":page("x".repeat(1_200_000)+code)});assert.equal(await pageProof(env,"a.com",code),"","para em 1 MB");
 });
+
+test("análise de código: desligada por padrão, só do repositório conectado, com cota e sem guardar o acesso",async t=>{
+ const {generateKeyPairSync}=await import("node:crypto"),TOKEN="ghs_"+"z".repeat(40);
+ const env=fixture({SAAS_GH_APP_ID:"77",SAAS_GH_PRIVATE_KEY:generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}}).privateKey});
+ const orders=executor(t,env),toExecutor=globalThis.fetch;let refuse=0;
+ globalThis.fetch=async(url,options)=>{
+  const u=new URL(url);if(u.hostname!=="api.github.com")return toExecutor(url,options);
+  if(u.pathname==="/app/installations/11/access_tokens"){if(refuse)return new Response("{}",{status:refuse});assert.deepEqual(JSON.parse(options.body),{repository_ids:[22],permissions:{contents:"read",metadata:"read"}});return Response.json({token:TOKEN})}
+  assert.equal(u.pathname,"/repositories/22");return Response.json({id:22,full_name:"Empresa/Loja-Nova",default_branch:"main"});
+ };
+ const a=await account(env,"a@e.com"),b=await account(env,"b@e.com"),pid=(await api(env,"projects","POST",{name:"Loja"},a)).j.id,other=(await api(env,"projects","POST",{name:"Outra"},b)).j.id;
+ await env.DB.prepare("INSERT INTO saas_github_connections VALUES(?,?,11,22,'empresa/loja','main',1)").bind(a.workspace,pid).run();
+ const start=(x={},s=a,p=pid)=>api(env,`projects/${p}/github`,"POST",{repositoryId:22,authorized:true,...x},s),view=async()=>(await api(env,`projects/${pid}/github`,"GET",undefined,a)).j;
+ assert.equal((await start()).status,404);assert.equal((await view()).code,undefined);
+ assert.ok(!(await call(env,"/")).j.includes?.("análises do código"));
+ env.SAAS_GH_CUSTOMERS="1";
+ assert.equal((await start()).status,402);
+ for(const w of [a.workspace,b.workspace])await env.DB.prepare("INSERT INTO saas_commercial_plans VALUES(?,'pro',1)").bind(w).run();
+ assert.equal((await start({authorized:false})).status,422);assert.equal((await start({repositoryId:23})).status,404);
+ assert.equal((await start({},b,other)).status,404);assert.equal((await start({},b)).status,404);
+ refuse=422;const no=await start();assert.equal(no.status,409);assert.match(no.j.detail||no.j.error||JSON.stringify(no.j),/aceite a nova permissão/);refuse=0;
+ assert.equal(orders.length,0);
+ assert.equal((await start()).status,202);assert.equal((await start()).status,409);
+ const o=orders[0];assert.deepEqual([o.kind,o.repository,o.access,o.url,o.tools],["repository","Empresa/Loja-Nova",TOKEN,undefined,undefined]);
+ const tables=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").bind().all()).results;
+ for(const {name} of tables)assert.ok(!JSON.stringify((await env.DB.prepare(`SELECT * FROM "${name}"`).bind().all()).results).includes(TOKEN),name);
+ assert.equal((await env.DB.prepare("SELECT mode FROM authorization_records WHERE scan_id=?").bind(o.id).first()).mode,"code");
+ const secret={tool:"gitleaks",ruleId:"aws-access-token",location:"config.js",severity:"high",title:"Possível credencial exposta",line:3},past={...secret,location:"velho.js",line:undefined,title:"Possível credencial no histórico: saiu da versão atual"};
+ const full=(o,x={})=>({id:o.id,status:"completed",commit:"c".repeat(40),error:"",modules:[{tool:"gitleaks",status:"completed",findings:2},{tool:"osv-scanner",status:"skipped",findings:0},{tool:"opengrep",status:"partial",findings:0}],findings:[secret,past],...x});
+ assert.equal((await deliver(env,o,full(o,{findings:[{...secret,tool:"zap"}]}))).status,422);
+ assert.equal((await deliver(env,o,full(o))).status,200);assert.equal((await deliver(env,o,full(o))).status,401);
+ const seen=await view();assert.deepEqual([seen.code.used,seen.code.perMonth,seen.code.analyses.find(x=>x.id===o.id).findings,seen.connections[0].full_name],[1,10,2,"Empresa/Loja-Nova"]);
+ const found=async()=>(await api(env,`projects/${pid}/findings`,"GET",undefined,a)).j;
+ assert.equal((await found()).length,2);await env.DB.prepare("UPDATE saas_findings SET status='resolved_manual'").bind().run();
+ await start();await deliver(env,orders[1],full(orders[1]));
+ assert.deepEqual((await found()).map(f=>[f.location,f.status]).sort(),[["config.js","open"],["velho.js","resolved_manual"]],"a senha trocada que só resta no histórico não volta para a lista");
+ await start();await env.DB.prepare("UPDATE executor_tokens SET expires=1").bind().run();const jobs=[];await worker.scheduled({},env,{waitUntil:p=>jobs.push(p)});await Promise.all(jobs);
+ const late=await view();assert.equal(late.code.analyses.find(x=>x.id===orders[2].id).status,"failed");assert.equal(late.code.used,2);
+ await env.DB.prepare("UPDATE saas_code_scans SET status='completed'").bind().run();
+ for(let i=0;i<9;i++)await env.DB.prepare("INSERT INTO saas_code_scans SELECT workspace_id,project_id,?,repository_id,asset_id,full_name,status,error,report_id,findings,created_by,created,updated FROM saas_code_scans WHERE id=?").bind("x"+i,o.id).run();
+ assert.equal((await start()).status,402);
+ assert.equal((await api(env,"export","GET",undefined,a)).status,200);
+ assert.equal((await api(env,`projects/${pid}/github`,"DELETE",{repositoryId:22},b)).status,404);
+ assert.equal((await api(env,`projects/${pid}/github`,"DELETE",{repositoryId:22},a)).status,200);assert.equal((await view()).connections.length,0);
+ assert.equal((await api(env,`projects/${pid}`,"DELETE",{confirm:"Loja"},a)).status,200);
+ assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM saas_code_scans").bind().first()).n,0);
+});

@@ -27,6 +27,13 @@ class ManifestTests(unittest.TestCase):
         return verify(body, (ORIGIN,), self.load, now)
     def test_valid_order(self):
         self.assertEqual(self.check(self.order())["tools"], ["zap"])
+    def test_repository_order(self):
+        good = {"kind": "repository", "repository": "Empresa/loja.site", "access": "ghs_" + "x" * 36}
+        self.assertEqual(set(self.check(self.order(**good))), {"kind", "repository", "access", "id", "origin", "token"})
+        for bad in ({"repository": "../etc"}, {"repository": "a/b/c"}, {"repository": "a/.."}, {"repository": "-x/y"}, {"repository": "a/b\n"},
+                    {"repository": None}, {"access": "curto"}, {"access": "x" * 30 + "\nHost: y"}, {"access": None}):
+            with self.assertRaises(Rejected):
+                self.check(self.order(**{**good, **bad}))
     def test_unknown_origin_is_rejected_before_network(self):
         with self.assertRaises(Rejected): self.check(self.order(origin="https://evil.example.com"))
         self.assertEqual(self.asked, [])

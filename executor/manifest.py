@@ -13,6 +13,7 @@ CALLBACK_PATH = "/api/executor/callback"
 PASSIVE = ("zap", "subfinder", "httpx", "katana", "testssl", "email", "subdominios", "versoes", "segredos", "wordpress")
 HOSTED = PASSIVE + ("nuclei", "zap-ativo", "dados-abertos", "portas", "contas", "ffuf", "feroxbuster")
 MAX_BODY = 8192
+REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}")
 
 class Rejected(ValueError):
     pass
@@ -63,6 +64,13 @@ def verify(body, origins, load_key=fetch_public_key, now=None):
         raise Rejected("Pedido expirado")
     if not re.fullmatch(r"[a-f0-9]{32}", str(order.get("id", ""))) or not re.fullmatch(r"[a-f0-9]{64}", str(order.get("token", ""))):
         raise Rejected("Identificador inválido")
+    if order.get("kind") == "repository":
+        name, access = order.get("repository"), order.get("access")
+        if not isinstance(name, str) or not REPOSITORY.fullmatch(name):
+            raise Rejected("Repositório inválido")
+        if not isinstance(access, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{20,1000}", access):
+            raise Rejected("Acesso ao repositório inválido")
+        return {"kind": "repository", "repository": name, "access": access, **{key: order[key] for key in ("id", "origin", "token")}}
     tools, mode = order.get("tools"), order.get("mode")
     if not isinstance(tools, list) or not tools or len(set(map(str, tools))) != len(tools) or any(t not in HOSTED for t in tools):
         raise Rejected("Ferramenta não disponível neste executor")
