@@ -5,6 +5,7 @@ import {enrollAgent,agentEvents,securityView,revokeAgent} from "./saas-security.
 import {checkupView,checkupSave,microsoftStart,microsoftFinish} from "./saas-checkup.mjs";
 import {pageProof} from "./page-proof.mjs";
 import {connectRepository,githubWebhook,ownerGithub} from "./saas-github.mjs";
+import {listCode,startCode,unlinkCode} from "./saas-code.mjs";
 import {startScan,listScans,scanReport,setSchedule,runSchedules} from "./saas-scans.mjs";
 import {PLANS,entitlement,planUsage,billingEnabled,billingProvider,checkout,cancelSubscription,billingWebhook} from "./saas-plans.mjs";
 import {signup,changePassword,removeMember,removeProject,exportData,removeOrganization} from "./saas-account.mjs";
@@ -144,7 +145,7 @@ async function ensureDomain(env,user,pid,asset){
  await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
  return how;
 }
-/** Off until Blindora analyses the connected repository: today the connection only lists events. The owner keeps his own. */
+/** Off until the app on GitHub is public and asks to read code. The owner keeps his own connection. */
 const customerGithub=env=>env.SAAS_GH_CUSTOMERS==="1";
 export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});
 export async function createReport(env,user,pid,b){
@@ -153,7 +154,7 @@ export async function createReport(env,user,pid,b){
  if(assetId&&!await db(env,"SELECT id FROM saas_assets WHERE workspace_id=? AND project_id=? AND id=?",user.workspace_id,pid,assetId).first())fail(404,"Ativo não encontrado");
  if(!Array.isArray(b.modules)||b.modules.length>16)fail(422,"Módulos inválidos");
  const modules=b.modules.map(m=>{
-  if(!m||!tools.has(m.tool)||!["completed","error","ok","warning","skipped","timeout"].includes(m.status)||!Number.isSafeInteger(m.findings??0)||(m.findings??0)<0)fail(422,"Módulo inválido");
+  if(!m||!tools.has(m.tool)||!["completed","error","ok","warning","skipped","timeout","partial"].includes(m.status)||!Number.isSafeInteger(m.findings??0)||(m.findings??0)<0)fail(422,"Módulo inválido");
   return {tool:m.tool,status:m.status,findings:m.findings??0};
  });
  const event=commit?await db(env,"SELECT commit_sha FROM saas_github_events WHERE workspace_id=? AND project_id=? AND commit_sha=? LIMIT 1",user.workspace_id,pid,commit).first():null;
@@ -184,7 +185,7 @@ export async function ingest(env,user,pid,b){
   // The same advisory can affect two packages of one lockfile.
   const key=await digest(JSON.stringify([f.tool,rule,location,report?.asset_id||"",...(pack?[pack]:[])]));
   const args=[user.workspace_id,pid,key,f.tool,rule,location,f.severity,title,now(),now()];
-  const update=" ON CONFLICT(workspace_id,project_id,id) DO UPDATE SET last_seen=excluded.last_seen,occurrences=occurrences+1,severity=excluded.severity,title=excluded.title,status=CASE WHEN status='resolved_manual' THEN 'open' ELSE status END";
+  const update=" ON CONFLICT(workspace_id,project_id,id) DO UPDATE SET last_seen=excluded.last_seen,occurrences=occurrences+1,severity=excluded.severity,title=excluded.title,status=CASE WHEN status='resolved_manual' AND NOT(tool='gitleaks' AND excluded.title LIKE '%no histórico%') THEN 'open' ELSE status END";
   if(report){
    rows.push(db(env,"INSERT INTO saas_findings(workspace_id,project_id,id,tool,rule_id,location,severity,title,first_seen,last_seen) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM saas_observations WHERE workspace_id=? AND project_id=? AND finding_id=? AND report_id=?)"+update,...args,user.workspace_id,pid,key,report.id));
    rows.push(db(env,"INSERT INTO saas_observations(workspace_id,project_id,finding_id,report_id,seen) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",user.workspace_id,pid,key,report.id,now()));
@@ -396,7 +397,12 @@ export async function handleSaas(req,env,adminAuth){
   if(section==="github"&&!fid&&method==="GET"){
    const connections=(await db(env,"SELECT repository_id,full_name,default_branch,connected FROM saas_github_connections WHERE workspace_id=? AND project_id=? LIMIT 100",user.workspace_id,pid).all()).results;
    const events=(await db(env,"SELECT repository_id,kind,ref,commit_sha,received FROM saas_github_events WHERE workspace_id=? AND project_id=? ORDER BY received DESC LIMIT 100",user.workspace_id,pid).all()).results;
-   return json({connections,events});
+   return json({connections,events,...(customerGithub(env)?{code:await listCode(env,user,pid)}:{})});
+  }
+  if(section==="github"&&!fid&&["POST","DELETE"].includes(method)){
+   if(!customerGithub(env))fail(404,"A análise de código ainda não está disponível");
+   const b=await body(req);
+   return method==="POST"?json(await startCode(env,user,pid,b,env.PUBLIC_ORIGIN||new URL(req.url).origin),202):json(await unlinkCode(env,user,pid,b));
   }
   if(section==="assets"&&!fid){
    if(method==="GET")return json((await db(env,"SELECT a.id,a.kind,a.environment,a.locator,a.created,z.verified_at,z.expires AS proof_expires,CASE WHEN z.verified_at=0 AND z.expires>? THEN z.challenge END AS challenge,d.relation,d.active_status,d.decision_note FROM saas_assets a LEFT JOIN saas_site_declarations d ON d.workspace_id=a.workspace_id AND d.project_id=a.project_id AND d.asset_id=a.id LEFT JOIN saas_authorizations z ON z.workspace_id=a.workspace_id AND z.project_id=a.project_id AND z.asset_id=a.id WHERE a.workspace_id=? AND a.project_id=? LIMIT 500",now(),user.workspace_id,pid).all()).results);

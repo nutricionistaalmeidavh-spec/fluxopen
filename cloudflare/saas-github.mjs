@@ -46,6 +46,18 @@ async function linkRepository(env,data){
  if(!result.meta.changes&&!await db(env,"SELECT 1 AS linked FROM saas_github_connections WHERE workspace_id=? AND project_id=? AND installation_id=? AND repository_id=?",data.workspaceId,data.projectId,data.installationId,data.repositoryId).first())fail(409,"Repositório indisponível para este projeto");
  return {repositoryId:repository.id,fullName:repository.full_name,defaultBranch:repository.default_branch};
 }
+/** One-hour access to read this repository only. GitHub answers 422 while the app has no permission to read code. */
+export async function repositoryAccess(env,{installation_id,repository_id}){
+ const r=await fetch("https://api.github.com/app/installations/"+installation_id+"/access_tokens",{method:"POST",redirect:"manual",headers:{Authorization:"Bearer "+await jwt(env),Accept:"application/vnd.github+json","User-Agent":"FluxOpen-App","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},body:JSON.stringify({repository_ids:[repository_id],permissions:{contents:"read",metadata:"read"}})});
+ if(r.status===404)fail(409,"A Blindora não está mais instalada neste repositório. Conecte o GitHub de novo");
+ if([403,422].includes(r.status))fail(409,"Falta liberar a leitura do código. No GitHub, abra Settings, Applications, Blindora e aceite a nova permissão");
+ if(!r.ok)fail(502,"O GitHub não respondeu como esperado. Tente de novo em alguns minutos");
+ const {token}=await r.json();
+ if(typeof token!=="string"||!token)fail(502,"Token de instalação ausente");
+ const repository=await github("/repositories/"+repository_id,token);
+ if(repository.id!==repository_id||typeof repository.full_name!=="string")fail(502,"Metadados incompatíveis");
+ return {token,fullName:repository.full_name};
+}
 const nonce=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const validNonce=value=>typeof value==="string"&&/^[\w-]{43}$/.test(value);
 

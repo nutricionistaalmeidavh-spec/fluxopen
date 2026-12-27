@@ -33,7 +33,8 @@ const GUIDE={
  * owner only as the tool's English title. "ask" ends the ready message, which always carries the original finding.
  */
 export const SUBJECTS=[
- {tool:["gitleaks"],match:"",title:"Há uma senha ou chave escrita no código",plain:"Quem tiver acesso ao código pode usar essa senha para entrar em um serviço seu. Apagar do código não basta: ela precisa ser trocada.",who:TEAM,ask:"Podem trocar essa credencial e tirar a antiga do código?"},
+ {tool:["gitleaks"],match:"no histórico",title:"Uma senha antiga continua guardada no histórico do código",plain:"Ela já saiu da versão atual, mas o GitHub guarda todas as versões antigas. Quem tiver acesso ao código ainda consegue ler. Trocar a senha no serviço resolve.",who:TEAM,ask:"Podem confirmar que essa credencial já foi trocada no serviço dela?"},
+ {tool:["gitleaks"],match:"",title:"Parece haver uma senha ou chave escrita no código",plain:"Se for de verdade, quem tiver acesso ao código pode usar essa senha para entrar em um serviço seu. Apagar do código não basta: ela precisa ser trocada.",who:TEAM,ask:"Podem trocar essa credencial e tirar a antiga do código?"},
  {tool:["opengrep","blindora"],match:"",title:"Um trecho do código precisa de revisão",plain:"O jeito como esse trecho foi escrito pode abrir uma brecha. Só quem conhece o sistema consegue confirmar.",who:TEAM,ask:"Podem revisar esse trecho e corrigir se for o caso?"},
  {tool:["testssl"],match:"cert|chain|OCSP|CAA",title:"O certificado do site precisa de atenção",plain:"O certificado é o que mostra ao navegador que o site é mesmo seu. Com problema nele, o visitante pode ver um aviso de site não seguro.",who:HOST,ask:"Podem conferir o certificado?"},
  {tool:["testssl"],match:"heartbleed|\\bCCS|ticketbleed|ROBOT|DROWN|POODLE|FREAK|LOGJAM|SSLv[23]",title:"A conexão segura do site tem uma falha conhecida",plain:"Essa falha é pública. Se for confirmada, alguém poderia ler parte do que o visitante envia, como uma senha.",who:HOST,ask:"Podem confirmar com prioridade e atualizar a configuração de TLS?"},
@@ -89,6 +90,9 @@ export const ICONS={
  wordpress:"M50 72h36c-10-30 38-30 28 0h36v34c30-10 30 38 0 28v28H50z",
  portas:"M62 156V44h76v112M44 156h112M120 98v8",
  contas:"M76 50a19 19 0 1 0 .1 0M44 146c0-52 64-52 64 0zM132 60a15 15 0 1 0 .1 0M118 104c22-12 42 8 42 42h-32",
+ gitleaks:"M78 84a22 22 0 1 0 .1 0M94 92l52-40M128 66l14 18M114 76l10 14",
+ opengrep:"M76 66l-34 34 34 34M124 66l34 34-34 34M111 56l-22 88",
+ "osv-scanner":"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60",
  other:"M100 42l54 28v60l-54 28-54-28V70zM46 70l54 28 54-28M100 98v60"
 };
 /** Text for the owner about one finding, used by the report: its own entry or its subject. */

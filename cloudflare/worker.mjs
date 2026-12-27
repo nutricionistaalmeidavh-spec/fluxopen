@@ -7,6 +7,7 @@ import {fileReport,purgeTrust} from "./saas-trust.mjs";
 import {syncSubscriptions} from "./saas-plans.mjs";
 import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
 import {finishScan} from "./saas-scans.mjs";
+import {finishCode} from "./saas-code.mjs";
 import {publicKey,dispatchAudit,executorCallback,expireAudits,executorUrl} from "./executor.mjs";
 import {WebError,normalizeTarget,validateReport} from "./scope.mjs";
 export {normalizeTarget};
@@ -332,7 +333,7 @@ export default {
       if(path==="/termos"&&method==="GET")return content(termsPage(env));
       if(path==="/privacidade"&&method==="GET")return content(privacyPage(env));
       if(path==="/.well-known/blindora-executor.json"&&method==="GET"){if(!executorUrl(env))fail(404,"Rota não encontrada");return json(await publicKey(env));}
-      if(path==="/api/executor/callback"&&method==="POST")return json(await executorCallback(req,env,(e,report)=>finishScan(e,report,{ingest,createReport})));
+      if(path==="/api/executor/callback"&&method==="POST")return json(await executorCallback(req,env,async(e,report)=>await finishCode(e,report,{ingest,createReport})||await finishScan(e,report,{ingest,createReport})));
       if(path.startsWith("/api/saas/"))return await handleSaas(req,env,auth);
       if(path==="/"&&method==="GET"){
         const panel=env.SAAS_ENABLED==="1"?PANEL_HTML.replace('id="connectGitHub" hidden','id="connectGitHub"').replace('id="clientes" class="hide"','id="clientes" class=""'):PANEL_HTML;
