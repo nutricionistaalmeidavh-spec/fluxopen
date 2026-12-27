@@ -314,6 +314,15 @@ CREATE TABLE IF NOT EXISTS saas_checkups (
  workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id), kind TEXT NOT NULL CHECK(kind IN ('empresa','microsoft')),
  data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(workspace_id,kind)
 );
+-- Analyses of connected repositories. Neither the code nor the access to it is stored.
+CREATE TABLE IF NOT EXISTS saas_code_scans (
+ workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL UNIQUE, repository_id INTEGER NOT NULL, asset_id TEXT,
+ full_name TEXT NOT NULL, status TEXT NOT NULL, error TEXT, report_id TEXT, findings INTEGER NOT NULL DEFAULT 0,
+ created_by TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(workspace_id,project_id,id),
+ FOREIGN KEY(workspace_id,project_id) REFERENCES saas_projects(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS saas_code_scans_workspace ON saas_code_scans(workspace_id,created);
+CREATE INDEX IF NOT EXISTS saas_code_scans_created ON saas_code_scans(created);
 CREATE TABLE IF NOT EXISTS saas_checkup_oauth (
  state TEXT PRIMARY KEY, session_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES saas_workspaces(id),
  verifier TEXT NOT NULL, expires INTEGER NOT NULL

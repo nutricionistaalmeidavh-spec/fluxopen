@@ -176,6 +176,19 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   // GitHub stays out of the customer's way until the repository is really analysed.
   await open(page,"github");await page.getByRole("heading",{name:"Análise de código"}).waitFor();assert.equal(await page.getByRole("button",{name:"Conectar GitHub"}).count(),0);assert.equal(await page.locator("#githubArea").isVisible(),false);assert.equal(await page.locator("#runnerCreate").isVisible(),true);
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-analise.png"});
+  // With the analysis on: one tap to analyse, the result in plain words, and nothing that blows the phone width.
+  await page.evaluate(async()=>{config.github=true;show("githubArea",true);show("linkCodigo",true);
+   await loadCode({connections:[{repository_id:22,full_name:"padaria-aurora/sistema-de-pedidos"}],code:{available:true,perMonth:10,used:2,analyses:[
+    {id:"a",full_name:"padaria-aurora/sistema-de-pedidos",status:"completed",findings:4,report_id:"r",created:1767000000},
+    {id:"b",full_name:"padaria-aurora/sistema-de-pedidos",status:"completed_with_errors",findings:0,report_id:"r2",error:"Só a versão atual do código foi analisada: o histórico não coube no tempo",created:1766000000}]}})});
+  await page.getByRole("button",{name:"Analisar agora"}).click();await page.getByText("apague a cópia em seguida").waitFor();if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-confirma.png"});await page.keyboard.press("Escape");
+  assert.match(await page.locator("#codeScans").innerText(),/4 alertas[\s\S]*nada encontrado/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-ligada.png",fullPage:true});
+  const words=await page.evaluate(()=>[{tool:"gitleaks",rule_id:"aws",title:"Possível credencial no histórico: saiu"},{tool:"gitleaks",rule_id:"aws",title:"Possível credencial exposta"},{tool:"osv-scanner",rule_id:"GHSA-1",title:"x",package:"lodash"}].map(f=>helpFor(f).title));
+  assert.match(words[0],/senha antiga/);assert.match(words[1],/senha ou chave escrita/);assert.match(words[2],/lodash/);
+  // Two repositories: a clean analysis of one does not make the problems of the other look fixed.
+  assert.deepEqual(await page.evaluate(()=>{const keep=state.reports,m=[{tool:"gitleaks",status:"completed"}],f={tool:"gitleaks",location:"a.js",last_seen:1};state.reports=[{created:5,asset_id:"x",modules:m}];const one=goneLater(f);state.reports.push({created:6,asset_id:"y",modules:m});const two=goneLater(f);state.reports=keep;return [one,two]}),[true,false]);
+  await page.evaluate(()=>{config.github=false;show("githubArea",false);show("linkCodigo",false)});
   await open(page,"empresa");const picks=page.locator("#checkupForm select");await picks.first().waitFor();const total=await picks.count();assert.equal(total,10);
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/empresa-vazia.png",fullPage:true});
   for(let i=0;i<total;i++)await picks.nth(i).selectOption(i===2?"naosei":i===6?"nao":"sim");

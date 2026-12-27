@@ -96,12 +96,18 @@ A automática é rápida e não desconta da cota: Pro toda semana; Agência todo
   2. Em permissões delegadas do Microsoft Graph, adicione `Policy.Read.All` e `RoleManagement.Read.Directory`.
   3. Crie um segredo e grave os três valores como segredos do Worker.
 
-## Próxima função: análise do repositório do cliente
+## Análise do repositório do cliente
 
-Hoje a conexão com o GitHub só lista envios de código, por isso ela fica escondida dos clientes (`SAAS_GH_CUSTOMERS` ausente). O painel do dono continua com a dele.
+Pronta e desligada (`SAAS_GH_CUSTOMERS` ausente): sem a chave, o cliente não vê nada de GitHub e as rotas respondem 404. O painel do dono continua com a conexão dele.
 
-Para ligar:
-1. O Modal baixa o repositório com um token de curta duração, só daquele repositório, roda Gitleaks (senhas esquecidas, histórico incluído) e a busca de dependências com falha conhecida, e apaga o código no fim. O resultado leva arquivo e linha, nunca o valor da senha.
-2. No aplicativo do GitHub: pedir `Contents: read`, conferir a política de privacidade e tornar o aplicativo público ("Make public"). Enquanto for privado, só o dono consegue instalar.
-3. Definir em qual plano entra e quantas análises por mês.
-4. Gravar `SAAS_GH_CUSTOMERS=1`.
+Como funciona:
+1. O painel pede ao GitHub um acesso de leitura só daquele repositório, que vale no máximo uma hora, e assina o pedido ao Modal. O acesso não é gravado.
+2. `run_repository` copia a versão atual e até 1.000 envios antigos da versão principal, devolve o acesso ao GitHub e roda Gitleaks (versão atual e histórico), OSV-Scanner e Opengrep com `rules/blindora.yaml`. Nada do repositório é instalado nem executado, e a máquina é descartada no fim.
+3. O relatório traz regra, arquivo, linha e componente, no máximo 120 achados, os mais graves primeiro. Quando algo ficou de fora, o módulo volta como "conferido em parte" e nada é dado como corrigido.
+
+Limites: Pro 10 por mês, Agência 50, uma por vez em cada conta, 60 por dia no serviço (`SAAS_DAILY_CODE_LIMIT`). Análise que falha não gasta a cota, mas cinco falhas em um dia param a conta até o dia seguinte. Os números ficam em `codePerMonth`, em `saas-plans.mjs`.
+
+Para ligar, nesta ordem:
+1. No aplicativo do GitHub, em Permissions, `Contents: Read-only`. Quem já instalou recebe um pedido para aceitar.
+2. No aplicativo, em Advanced, "Make public". Enquanto for privado, só o dono consegue instalar.
+3. Gravar `SAAS_GH_CUSTOMERS=1` no Worker. A página de venda e os planos passam a mostrar a análise.
