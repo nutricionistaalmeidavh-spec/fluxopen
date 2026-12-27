@@ -173,6 +173,9 @@ test("Blindora: cliente se cadastra, verifica o domínio, audita, lê o resultad
   const extras=(mode,modules)=>page.evaluate(([mode,modules])=>missingExtras({mode,modules}).length,[mode,modules]);
   const skipped=[{tool:"dados-abertos",excerpt:"mas faltou confirmar que o banco"},{tool:"portas",excerpt:"faltou confirmar que o servidor"}];
   assert.deepEqual([await extras("active",skipped),await extras("passive",skipped),await extras("active",[{tool:"dados-abertos",excerpt:"{}"},{tool:"portas",excerpt:"{}"},{tool:"contas",excerpt:"{}"}])],[3,0,0]);
+  // GitHub stays out of the customer's way until the repository is really analysed.
+  await open(page,"github");await page.getByRole("heading",{name:"Análise de código"}).waitFor();assert.equal(await page.getByRole("button",{name:"Conectar GitHub"}).count(),0);assert.equal(await page.locator("#githubArea").isVisible(),false);assert.equal(await page.locator("#runnerCreate").isVisible(),true);
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/codigo-analise.png"});
   await open(page,"empresa");const picks=page.locator("#checkupForm select");await picks.first().waitFor();const total=await picks.count();assert.equal(total,10);
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"/empresa-vazia.png",fullPage:true});
   for(let i=0;i<total;i++)await picks.nth(i).selectOption(i===2?"naosei":i===6?"nao":"sim");
