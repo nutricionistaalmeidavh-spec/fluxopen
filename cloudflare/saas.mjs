@@ -144,6 +144,8 @@ async function ensureDomain(env,user,pid,asset){
  await db(env,"UPDATE saas_authorizations SET verified_at=?,expires=? WHERE workspace_id=? AND project_id=? AND asset_id=? AND challenge=?",now(),now()+7*86400,user.workspace_id,pid,asset.id,proof.challenge).run();
  return how;
 }
+/** Off until Blindora analyses the connected repository: today the connection only lists events. The owner keeps his own. */
+const customerGithub=env=>env.SAAS_GH_CUSTOMERS==="1";
 export const scheduledScans=(env,origin)=>runSchedules(env,{origin,ensureDomain});
 export async function createReport(env,user,pid,b){
  const assetId=b.assetId||null,commit=b.commitSha||"";
@@ -202,7 +204,7 @@ export async function handleSaas(req,env,adminAuth){
  try{
   if(env.SAAS_ENABLED!=="1")fail(404,"Recurso indisponível");
   const path=new URL(req.url).pathname.slice("/api/saas/".length),method=req.method;
-  if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),payment:billingProvider(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
+  if(path==="config"&&method==="GET")return json({signup:env.SAAS_SIGNUP==="1",github:customerGithub(env),audits:!!executorUrl(env),assistant:typeof env.AI?.run==="function",checkout:billingEnabled(env),payment:billingProvider(env),plans:Object.entries(PLANS).map(([id,p])=>({id,...p}))});
   if(path==="signup"&&method==="POST"){
    origin(req);const b=await body(req);
    return openSession(env,await signup(env,req,{email:emailOf(b.email),name:bounded(b.name,100),password:bounded(b.password,128),terms:b.terms}),201);
@@ -280,6 +282,7 @@ export async function handleSaas(req,env,adminAuth){
   if(!["session","logout","export","organization"].includes(path)&&await accountBlocked(env,user.workspace_id))fail(403,"Esta conta está suspensa. Fale com o atendimento");
   const githubFlow=path.match(/^github\/(start|finish|select)$/);
   if(githubFlow&&method==="POST"){
+   if(!customerGithub(env))fail(404,"A conexão com o GitHub ainda não está disponível");
    if(user.role!=="owner")fail(403,"Apenas responsável");
    if(!isSite(env,new URL(req.url))&&env.SAAS_GH_CALLBACK_URL!==new URL("/saas",req.url).href)fail(503,"Configure a URL de autorização GitHub deste ambiente");
    const data=await body(req),action=githubFlow[1];

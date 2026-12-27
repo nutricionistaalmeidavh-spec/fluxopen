@@ -44,7 +44,7 @@ test("feature disabled by default",async()=>{assert.equal((await req({},"project
 
 test("existing administrator starts GitHub OAuth without creating a customer account",async()=>{
  const env=fixture(),customer=await account(env,"client@example.org");
- Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:"fixture",SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas"});
+ Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:"fixture",SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas",SAAS_GH_CUSTOMERS:"1"});
  const adminRequest=(action,data,csrf,requestOrigin="https://flux.example.org")=>{
   const request=new Request("https://flux.example.org/api/saas/github/admin/"+action,{method:"POST",headers:{"Content-Type":"application/json",Origin:requestOrigin},body:JSON.stringify(data)});
   return handleSaas(request,env,async(_request,_env,mutating)=>{
@@ -71,6 +71,7 @@ test("GitHub OAuth binds one authorized repository to the initiating session and
  const env=fixture(),a=await account(env,"a@example.org"),b=await account(env,"b@example.org");
  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},publicKeyEncoding:{type:"spki",format:"pem"}});
  Object.assign(env,{SAAS_GH_APP_ID:"6167432",SAAS_GH_PRIVATE_KEY:privateKey,SAAS_GH_CLIENT_ID:"test-client",SAAS_GH_CLIENT_SECRET:"test-secret",SAAS_GH_CALLBACK_URL:"https://flux.example.org/saas"});
+ assert.equal((await (await req(env,"config")).json()).github,false);assert.equal((await req(env,"github/start","POST",{projectId:"x"},a)).status,404,"desligado até existir a análise do repositório");env.SAAS_GH_CUSTOMERS="1";
  const project=await (await req(env,"projects","POST",{name:"Repository"},a)).json();
  const start=await req(env,"github/start","POST",{projectId:project.id},a);
  assert.equal(start.status,200);

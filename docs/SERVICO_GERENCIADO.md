@@ -95,3 +95,13 @@ A automática é rápida e não desconta da cota: Pro toda semana; Agência todo
   1. No Microsoft Entra, registre um aplicativo para "contas em qualquer diretório organizacional", com a URL de retorno `https://blindora.artisys.dev/saas` (tipo Web).
   2. Em permissões delegadas do Microsoft Graph, adicione `Policy.Read.All` e `RoleManagement.Read.Directory`.
   3. Crie um segredo e grave os três valores como segredos do Worker.
+
+## Próxima função: análise do repositório do cliente
+
+Hoje a conexão com o GitHub só lista envios de código, por isso ela fica escondida dos clientes (`SAAS_GH_CUSTOMERS` ausente). O painel do dono continua com a dele.
+
+Para ligar:
+1. O Modal baixa o repositório com um token de curta duração, só daquele repositório, roda Gitleaks (senhas esquecidas, histórico incluído) e a busca de dependências com falha conhecida, e apaga o código no fim. O resultado leva arquivo e linha, nunca o valor da senha.
+2. No aplicativo do GitHub: pedir `Contents: read`, conferir a política de privacidade e tornar o aplicativo público ("Make public"). Enquanto for privado, só o dono consegue instalar.
+3. Definir em qual plano entra e quantas análises por mês.
+4. Gravar `SAAS_GH_CUSTOMERS=1`.
