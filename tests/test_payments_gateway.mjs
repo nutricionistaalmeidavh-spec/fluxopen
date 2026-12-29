@@ -40,3 +40,24 @@ test("sem chave, com falha do provedor ou por rota pública não há acesso",asy
  const pub=await worker.fetch(new Request("https://blindora.artisys.dev/payments?reference="+REF),{...env,SAAS_ENABLED:"1",SITE_ORIGIN:"https://blindora.artisys.dev"},{waitUntil(){}});
  assert.notEqual(pub.status,200);
 });
+
+const DEB="artisys:debora:3f0c1d2e-aaaa-bbbb-cccc-123456789012",SUB="2c938084726fca480172750000000000";
+test("assinatura mensal nasce pendente e volta para o site da Débora",async()=>{
+ const {seen,f}=mp(()=>Response.json({id:SUB,init_point:"https://www.mercadopago.com.br/subscriptions/checkout?preapproval_id="+SUB,status:"pending"}));
+ const input={reference:DEB,title:"Plano Pro mensal",amountCents:5490,email:"c@example.com",returnUrl:"https://app.deboralactacao.com/comercial/plano.html"};
+ const r=await handlePayments(call("/subscriptions",input),env,f);assert.equal(r.status,200);assert.equal((await r.json()).id,SUB);
+ const sent=JSON.parse(seen[0].o.body);assert.equal(sent.status,"pending");assert.deepEqual(sent.auto_recurring,{frequency:1,frequency_type:"months",transaction_amount:54.9,currency_id:"BRL"});
+ for(const bad of [{email:"x"},{amountCents:1},{reference:"blindora:ws-12345678:pro"},{returnUrl:"https://deboralactacao.com.exemplo.com/"}])assert.equal((await handlePayments(call("/subscriptions",{...input,...bad}),env,f)).status,422);
+ assert.equal(seen.length,1);
+});
+test("cobranças e cancelamento só para assinatura da ArtiSys",async()=>{
+ let ref=DEB;const {seen,f}=mp(u=>u.pathname==="/authorized_payments/search"?Response.json({results:[
+  {id:1,preapproval_id:SUB,transaction_amount:54.9,debit_date:"2026-12-29T10:00:00.000-04:00",payment:{id:9,status:"approved"}},{id:2,preapproval_id:SUB,transaction_amount:54.9,status:"scheduled"},{id:3,preapproval_id:"outra-assinatura",payment:{id:10,status:"approved"}}]})
+  :Response.json({id:SUB,external_reference:ref,status:"authorized",auto_recurring:{transaction_amount:54.9}}));
+ assert.deepEqual((await (await handlePayments(call("/subscriptions/payments?id="+SUB),env,f)).json()).payments.map(p=>[p.id,p.status,p.amountCents]),[["9","approved",5490]]);
+ const cancel=()=>handlePayments(new Request("https://interno/subscriptions/cancel?id="+SUB,{method:"POST"}),env,f);
+ assert.equal((await cancel()).status,200);assert.equal(seen.filter(x=>x.o.method==="PUT").length,1);
+ ref="de-outro-sistema";assert.equal((await cancel()).status,404);assert.equal((await handlePayments(call("/subscriptions?id="+SUB),env,f)).status,404);
+ assert.equal((await handlePayments(new Request("https://interno/links/close?id="+SUB,{method:"POST"}),env,f)).status,404);
+ assert.equal(seen.filter(x=>x.o.method==="PUT").length,1);
+});

@@ -114,4 +114,4 @@ Para ligar, nesta ordem:
 
 ## Pagamentos dos outros sistemas da ArtiSys
 
-O Worker expõe o entrypoint interno `pagamentos` (`cloudflare/payments-gateway.mjs`), usado por service binding pela central `pagamentos-artisys-central`. Não há rota pública. Ele cria links e consulta pagamentos no Mercado Pago somente para referências `artisys:`, com valor de R$ 1 a R$ 5.000, e usa o mesmo `MP_ACCESS_TOKEN`: remover ou trocar essa chave afeta também a loja.
+O Worker expõe o entrypoint interno `pagamentos` (`cloudflare/payments-gateway.mjs`), usado por service binding pela central `pagamentos-artisys-central`. Não há rota pública. Ele cria links e consulta pagamentos no Mercado Pago somente para referências `artisys:`, com valor de R$ 1 a R$ 5.000, e usa o mesmo `MP_ACCESS_TOKEN`: remover ou trocar essa chave afeta também a loja. A mesma porta cria, consulta e cancela assinaturas mensais no cartão (`/preapproval`), sempre com referência `artisys:`; a Débora Lactação usa esse caminho.
