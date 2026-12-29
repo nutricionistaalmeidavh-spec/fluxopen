@@ -5,6 +5,7 @@ import {landingPage,landingFont,LANDING_CSP} from "./landing.mjs";
 import {abusePage} from "./legal.mjs";
 import {fileReport,purgeTrust} from "./saas-trust.mjs";
 import {syncSubscriptions} from "./saas-plans.mjs";
+import {handlePayments} from "./payments-gateway.mjs";
 import {handleSaas,ingest,createReport,scheduledScans,termsPage,privacyPage} from "./saas.mjs";
 import {finishScan} from "./saas-scans.mjs";
 import {finishCode} from "./saas-code.mjs";
@@ -293,6 +294,8 @@ async function callback(req,env) {
 function publicOrigin(env){
   try{const u=new URL(env.PUBLIC_ORIGIN||env.SAAS_GH_CALLBACK_URL);return u.protocol==="https:"?u.origin:null}catch{return null}
 }
+// Entrypoint interno, acessível somente por service binding de outro Worker da mesma conta.
+export const pagamentos={fetch:(request,env)=>handlePayments(request,env)};
 export default {
   async scheduled(event,env,ctx){
     if(executorUrl(env))ctx.waitUntil(expireAudits(env));
