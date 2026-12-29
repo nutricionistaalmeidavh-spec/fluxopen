@@ -29,7 +29,7 @@ export async function planUsage(env,w){
 const mp=env=>!!env.MP_ACCESS_TOKEN;
 export const billingProvider=env=>mp(env)?"mercadopago":env.ASAAS_API_KEY&&env.ASAAS_WEBHOOK_TOKEN?"asaas":null;
 export const billingEnabled=env=>!!billingProvider(env);
-async function mercadoPago(env,path,opts={},fetcher=fetch){
+export async function mercadoPago(env,path,opts={},fetcher=fetch){
  const r=await fetcher("https://api.mercadopago.com"+path,{...opts,headers:{"Content-Type":"application/json",Accept:"application/json",Authorization:`Bearer ${env.MP_ACCESS_TOKEN}`},redirect:"manual",signal:AbortSignal.timeout(20000)});
  const data=await r.json().catch(()=>({}));
  if(r.status===401||r.status===403){console.error("Mercado Pago recusou a credencial",r.status);fail(502,"O pagamento está indisponível agora. Fale com o suporte.")}
